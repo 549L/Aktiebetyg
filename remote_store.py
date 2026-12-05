@@ -1,10 +1,10 @@
 """
 Delad hjälpmodul för att låta history_store.py/scales_store.py/
-ratings_store.py spara sin data i Upstash Redis (ett gratis, riktigt
+users_store.py m.fl. spara sin data i Upstash Redis (ett gratis, riktigt
 beständigt nyckel/värde-lager) istället för bara en lokal JSON-fil.
 
 Behövs eftersom Renders gratisnivå har en helt flyktig disk - lokalt
-sparad data (sökhistorik, egna betygsskalor, stjärnbetyg) försvinner inte
+sparad data (sökhistorik, egna betygsskalor, konton) försvinner inte
 bara vid omdeploy utan varje gång tjänsten somnar och väcks igen (efter
 ~15 min inaktivitet, vilket händer ofta).
 

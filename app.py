@@ -3,10 +3,7 @@ import time
 
 from flask import Flask, jsonify, render_template, request, session, url_for
 
-import community_store
-import ratings_store
 import scales_store
-import user_ratings_store
 import users_store
 from scoring import analyze_ticker
 from yahoo_client import search_symbols, search_by_industry, get_chart_data, CHART_RANGES
@@ -32,11 +29,9 @@ _PUBLIC_ENDPOINTS = {"index", "login", "register", "me", "static"}
 def _require_login():
     if request.endpoint in _PUBLIC_ENDPOINTS or request.endpoint is None:
         return None
-    # Gästläge: att LÄSA (GET) - söka, analysera, bläddra bland skalor/
-    # profiler/community/triggers - är öppet utan konto. Att SKRIVA något
-    # (skapa en skala, rösta, skriva ett meddelande, ändra sin egen
-    # profil o.s.v.) knyts alltid till ett användarnamn och kräver
-    # fortfarande inloggning - det är bara de icke-GET-anropen nedan.
+    # Att LÄSA (GET) - söka, analysera, se skalor och triggers - är öppet
+    # utan konto. Att SKRIVA något (skapa en skala, skicka feedback, ändra
+    # sin färg) knyts alltid till ett användarnamn och kräver inloggning.
     if request.method in ("GET", "HEAD"):
         return None
     if not session.get("username"):
@@ -84,7 +79,7 @@ def _inject_asset_version():
             version = 0
         return f"{url_for('static', filename=filename)}?v={version}"
 
-    return {"asset_url": asset_url}
+    return {"asset_url": asset_url, "current_year": time.localtime().tm_year}
 
 
 @app.route("/")
@@ -212,18 +207,28 @@ def feedback():
     # GET är annars öppet även för gäster (se _require_login), men
     # feedback är en brevlåda bara 549L (och ingen annan, oavsett
     # is_admin-flaggan) ska kunna läsa - kollas därför explicit här
-    # istället för att förlita sig på hooken. Samma mönster som
-    # _BUILTIN_SCALES_FOR_549L nedan använder för att peka ut exakt det
-    # kontot.
+    # istället för att förlita sig på hooken.
     if session.get("username") != "549L":
         return jsonify({"error": "Du har inte behörighet att se det här."}), 403
     return jsonify(feedback_store.list_feedback())
 
 
+# Skalorna som skapats av sajtens ägare (549L) är sajtens publika,
+# kuraterade skalor. Alla andra användares skalor är privata för den som
+# skapade dem - listan avslöjar alltså aldrig vilka eller hur många andra
+# konton som finns.
+_PUBLIC_SCALE_OWNER = "549L"
+
+
+def _can_view_scale(record):
+    owner = record.get("created_by")
+    return owner == _PUBLIC_SCALE_OWNER or (owner and owner == session.get("username"))
+
+
 @app.route("/api/scales", methods=["GET", "POST"])
 def scales():
     if request.method == "GET":
-        return jsonify(scales_store.list_scales())
+        return jsonify([s for s in scales_store.list_scales() if _can_view_scale(s)])
 
     body = request.get_json(silent=True) or {}
     try:
@@ -239,7 +244,7 @@ def scales():
 def scale_detail(scale_id):
     if request.method == "GET":
         record = scales_store.get_scale(scale_id)
-        if record is None:
+        if record is None or not _can_view_scale(record):
             return jsonify({"error": "Betygsskalan hittades inte."}), 404
         return jsonify(record)
 
@@ -258,7 +263,6 @@ def scale_detail(scale_id):
 
     if request.method == "DELETE":
         scales_store.delete_scale(scale_id)
-        ratings_store.delete_rating(scale_id)
         return jsonify({"deleted": True})
 
     body = request.get_json(silent=True) or {}
@@ -273,116 +277,6 @@ def scale_detail(scale_id):
     return jsonify(record)
 
 
-@app.route("/api/ratings")
-def ratings():
-    return jsonify(ratings_store.get_all_ratings())
-
-
-@app.route("/api/scales/<scale_id>/rating", methods=["POST"])
-def rate_scale(scale_id):
-    body = request.get_json(silent=True) or {}
-    try:
-        summary = ratings_store.rate_scale(scale_id, session.get("username"), body.get("stars"))
-    except ValueError as exc:
-        return jsonify({"error": str(exc)}), 400
-    return jsonify(summary)
-
-
-@app.route("/api/users")
-def users_search():
-    # Utan sökord: en kort standardlista (högst rankade konton överst),
-    # samma mönster som betygsskalor-panelen. Med sökord: alla konton vars
-    # användarnamn matchar, oavsett hur många - sökningen är tänkt att
-    # kunna hitta vem som helst, inte bara de mest populära.
-    query = request.args.get("q", "").strip().lower()
-    ratings = user_ratings_store.get_all_ratings()
-
-    rows = users_store.list_users()
-    if query:
-        rows = [u for u in rows if query in u["username"].lower()]
-
-    for row in rows:
-        row["rating"] = ratings.get(row["username"], {"average": None, "count": 0})
-
-    rows.sort(key=lambda u: (u["rating"]["average"] is None, -(u["rating"]["average"] or 0), u["username"].lower()))
-
-    if not query:
-        rows = rows[:3]
-    return jsonify(rows)
-
-
-# De tre inbyggda skalorna (se BUILTIN_SCALES i app.js) är statiska och
-# lever inte i scales_store - för att de ändå ska synas på 549L:s profilsida
-# listas de här separat och märks med is_builtin så frontend vet att de ska
-# väljas via sitt bara id (t.ex. "growth"), inte "custom:<id>".
-_BUILTIN_SCALES_FOR_549L = [
-    {"id": "growth", "name": "549L Tillväxt Bolag", "is_builtin": True},
-    {"id": "stability", "name": "549L Stabila Bolag", "is_builtin": True},
-    {"id": "default", "name": "549L Vanliga bolag", "is_builtin": True},
-]
-
-
-@app.route("/api/users/<username>")
-def user_profile(username):
-    account = users_store.get_user(username)
-    if not account:
-        return jsonify({"error": "Användaren hittades inte."}), 404
-    account["rating"] = user_ratings_store.get_all_ratings().get(username, {"average": None, "count": 0})
-
-    # dict(s) kopierar varje inbyggd skala - annars skulle "rating" nedan
-    # skrivas in i den delade _BUILTIN_SCALES_FOR_549L-listan permanent.
-    builtin_scales = [dict(s) for s in _BUILTIN_SCALES_FOR_549L] if username == "549L" else []
-    scales = builtin_scales + scales_store.list_scales_by_owner(username)
-
-    scale_ratings = ratings_store.get_all_ratings()
-    for scale in scales:
-        scale["rating"] = scale_ratings.get(scale["id"], {"average": None, "count": 0})
-
-    # Högst betygsatta skalan överst, obetygsatta sist - samma sortering
-    # som användarsökningen redan använder.
-    scales.sort(key=lambda s: (s["rating"]["average"] is None, -(s["rating"]["average"] or 0)))
-    account["scales"] = scales
-
-    return jsonify(account)
-
-
-@app.route("/api/users/<username>/rating", methods=["POST"])
-def rate_user(username):
-    if not users_store.get_user(username):
-        return jsonify({"error": "Användaren hittades inte."}), 404
-    body = request.get_json(silent=True) or {}
-    try:
-        summary = user_ratings_store.rate_user(username, session.get("username"), body.get("stars"))
-    except ValueError as exc:
-        return jsonify({"error": str(exc)}), 400
-    return jsonify(summary)
-
-
-@app.route("/api/me/avatar", methods=["POST", "DELETE"])
-def me_avatar():
-    username = session.get("username")
-    if request.method == "DELETE":
-        users_store.remove_avatar(username)
-        return jsonify({"avatar": None})
-
-    body = request.get_json(silent=True) or {}
-    try:
-        avatar = users_store.set_avatar(username, body.get("image"))
-    except ValueError as exc:
-        return jsonify({"error": str(exc)}), 400
-    return jsonify({"avatar": avatar})
-
-
-@app.route("/api/me/bio", methods=["POST"])
-def me_bio():
-    body = request.get_json(silent=True) or {}
-    try:
-        bio = users_store.set_bio(session.get("username"), body.get("bio"))
-    except ValueError as exc:
-        return jsonify({"error": str(exc)}), 400
-    return jsonify({"bio": bio})
-
-
 @app.route("/api/me/color", methods=["POST"])
 def me_color():
     body = request.get_json(silent=True) or {}
@@ -391,44 +285,6 @@ def me_color():
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
     return jsonify({"accent_color": color})
-
-
-@app.route("/api/community/rooms", methods=["GET", "POST"])
-def community_rooms():
-    if request.method == "GET":
-        ticker = request.args.get("ticker", "").strip()
-        if ticker:
-            return jsonify(community_store.find_rooms_by_ticker(ticker))
-        return jsonify(community_store.list_rooms())
-
-    body = request.get_json(silent=True) or {}
-    try:
-        room = community_store.create_room(
-            body.get("name"), session.get("username"), ticker=body.get("ticker")
-        )
-    except ValueError as exc:
-        return jsonify({"error": str(exc)}), 400
-    return jsonify(room), 201
-
-
-@app.route("/api/community/rooms/<room_id>")
-def community_room_detail(room_id):
-    room = community_store.get_room(room_id)
-    if room is None:
-        return jsonify({"error": "Chatten hittades inte."}), 404
-    return jsonify(room)
-
-
-@app.route("/api/community/rooms/<room_id>/messages", methods=["POST"])
-def community_room_messages(room_id):
-    if community_store.get_room(room_id) is None:
-        return jsonify({"error": "Chatten hittades inte."}), 404
-    body = request.get_json(silent=True) or {}
-    try:
-        message = community_store.post_message(room_id, session.get("username"), body.get("text"))
-    except ValueError as exc:
-        return jsonify({"error": str(exc)}), 400
-    return jsonify(message), 201
 
 
 @app.route("/api/chart/<ticker>")

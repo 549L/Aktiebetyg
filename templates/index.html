@@ -3,14 +3,27 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Aktiebetyg</title>
+    <title>Aktiebetyg – Fundamental aktieanalys på sekunder</title>
+    <meta name="description" content="Sök ett bolag och få ett betyg 0–100 baserat på branschanpassade nyckeltal – med kursgraf, styrkor och svagheter och kommande händelser.">
+    <meta name="theme-color" content="#0b0d12">
+
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Aktiebetyg">
+    <meta property="og:title" content="Aktiebetyg – Fundamental aktieanalys på sekunder">
+    <meta property="og:description" content="Ett betyg 0–100 för vilken aktie som helst, baserat på branschanpassade nyckeltal. Gratis och utan konto.">
+    <meta property="og:url" content="https://aktiebetyg.onrender.com/">
+    <meta property="og:image" content="https://aktiebetyg.onrender.com/static/og-image.png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta name="twitter:card" content="summary_large_image">
+
     <link rel="icon" type="image/svg+xml" href="{{ asset_url('favicon.svg') }}">
     <link rel="stylesheet" href="{{ asset_url('style.css') }}">
 </head>
 <body>
-    <main>
-        <div id="page-header">
-            <h1>
+    <header class="site-header">
+        <div class="container header-inner">
+            <a class="brand" href="/" aria-label="Aktiebetyg – startsida">
                 <svg class="brand-icon" viewBox="0 0 64 64" fill="none" aria-hidden="true">
                     <circle cx="32" cy="32" r="31" fill="var(--panel)"/>
                     <circle cx="32" cy="32" r="20" stroke="currentColor" stroke-width="2.5" opacity="0.45"/>
@@ -25,234 +38,190 @@
                     <line x1="32" y1="32" x2="48" y2="11.5" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/>
                     <circle cx="32" cy="32" r="4.5" fill="currentColor"/>
                 </svg>
-                Aktiebetyg
-            </h1>
+                <span class="brand-name">Aktiebetyg</span>
+            </a>
 
-            <div id="account-bar" class="hidden">
-                <div id="account-identity">
-                    <span id="account-avatar" class="avatar avatar-sm"></span>
-                    <span id="account-username"></span>
+            <nav class="account-nav" aria-label="Konto">
+                <button type="button" id="login-open-btn" class="btn-ghost">Logga in</button>
+                <div id="account-menu" class="account-menu hidden">
+                    <button type="button" id="account-btn" class="btn-ghost account-btn"></button>
+                    <button type="button" id="logout-btn" class="btn-ghost">Logga ut</button>
                 </div>
-                <button type="button" id="logout-btn">Logga ut</button>
-            </div>
+            </nav>
         </div>
+    </header>
 
-        <section id="login-gate">
-            <h2 id="login-gate-title">Logga in</h2>
-            <p class="subtitle">Logga in för att skapa betygsskalor, betygsätta och chatta - eller bläddra vidare som gäst.</p>
-            <span id="login-gate-guest-notice" class="editor-error hidden"></span>
-            <form id="login-form">
-                <label class="editor-field">
-                    Användarnamn
-                    <input type="text" id="auth-username" autocomplete="username" required>
-                </label>
-                <label class="editor-field">
-                    Lösenord
-                    <input type="password" id="auth-password" autocomplete="current-password" required>
-                </label>
-                <span id="login-error" class="editor-error hidden"></span>
-                <div class="login-gate-actions">
-                    <button type="submit" id="login-submit-btn">Logga in</button>
-                    <button type="button" id="login-toggle-btn" class="login-toggle-btn">Skapa konto istället</button>
-                    <button type="button" id="guest-mode-btn" class="login-toggle-btn">Fortsätt som gäst →</button>
-                </div>
-            </form>
-        </section>
+    <main class="container">
+        <section id="main-view" class="view">
+            <div class="hero">
+                <p class="eyebrow">Fundamental aktieanalys</p>
+                <h1>Betygsätt vilken aktie som helst på sekunder</h1>
+                <p class="lead">Ett betyg 0–100 baserat på branschanpassade nyckeltal – med kursgraf, styrkor och svagheter och kommande händelser.</p>
 
-        <div id="app-content" class="hidden">
-        <div id="main-view">
-        <form id="search-form">
-            <div class="input-wrapper">
-                <input type="text" id="ticker-input" placeholder="Bolagsnamn eller ticker, t.ex. Volvo" autocomplete="off">
-                <ul id="suggestions" class="suggestions hidden"></ul>
-            </div>
-            <button type="submit">Analysera</button>
-        </form>
-
-        <div class="top-panels">
-            <section id="top10">
-                <div class="panel-header">
-                    <h3>Senast sökta</h3>
-                    <button type="button" class="panel-toggle-btn" aria-expanded="true" aria-label="Dölj Senast sökta">−</button>
-                </div>
-                <div class="panel-body">
-                    <ol id="top10-list"></ol>
-                    <p id="top10-empty" class="muted hidden">Inga analyserade aktier än — sök på en aktie för att komma igång.</p>
-                </div>
-            </section>
-
-            <section id="users-panel">
-                <div class="panel-header">
-                    <h3>Sök användare</h3>
-                    <button type="button" class="panel-toggle-btn" aria-expanded="true" aria-label="Dölj Sök användare">−</button>
-                </div>
-                <div class="panel-body">
-                    <input type="text" id="users-search" placeholder="Sök användarnamn..." autocomplete="off">
-                    <ul id="users-list"></ul>
-                    <p id="users-empty" class="muted hidden">Inga användare matchade sökningen.</p>
-                </div>
-            </section>
-
-            <section id="scales-panel">
-                <div class="panel-header">
-                    <h3>Sök betygsskalor</h3>
-                    <button type="button" class="panel-toggle-btn" aria-expanded="true" aria-label="Dölj Sök betygsskalor">−</button>
-                </div>
-                <div class="panel-body">
-                    <input type="text" id="scales-search" placeholder="Sök betygsskalor..." autocomplete="off">
-                    <ul id="scales-list"></ul>
-                    <button type="button" id="create-scale-btn">+ Skapa egen betygsskala</button>
-                </div>
-            </section>
-        </div>
-
-        <div class="side-panels">
-            <section id="community-panel">
-                <div class="panel-header">
-                    <h3>Community</h3>
-                    <button type="button" class="panel-toggle-btn" aria-expanded="true" aria-label="Dölj Community">−</button>
-                </div>
-                <div class="panel-body">
-                    <input type="text" id="community-search" placeholder="Sök chattar..." autocomplete="off">
-                    <ul id="community-rooms-list"></ul>
-                    <button type="button" id="create-room-btn">+ Skapa ny chatt</button>
-
-                    <div id="create-room-form" class="hidden">
-                        <label class="editor-field">
-                            Namn på chatten
-                            <input type="text" id="new-room-name" placeholder="T.ex. Teknikaktier" maxlength="60">
-                        </label>
-                        <label class="editor-field">
-                            Länka till en aktie (valfritt)
-                            <div class="input-wrapper">
-                                <input type="text" id="new-room-ticker" placeholder="T.ex. VOLV-B.ST" autocomplete="off">
-                                <ul id="new-room-ticker-suggestions" class="suggestions hidden"></ul>
-                            </div>
-                        </label>
-                        <div class="create-room-actions">
-                            <button type="button" id="save-room-btn">Skapa</button>
-                            <button type="button" id="cancel-room-btn" class="login-toggle-btn">Avbryt</button>
-                        </div>
-                        <span id="create-room-error" class="editor-error hidden"></span>
+                <form id="search-form" role="search">
+                    <div class="input-wrapper">
+                        <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg>
+                        <input type="text" id="ticker-input" placeholder="Sök bolag eller ticker, t.ex. Volvo" autocomplete="off" aria-label="Sök bolag eller ticker">
+                        <ul id="suggestions" class="suggestions hidden" role="listbox"></ul>
                     </div>
-                </div>
-            </section>
+                    <button type="submit" class="btn-primary">Analysera</button>
+                </form>
 
-            <section id="triggers-panel">
-                <div class="panel-header">
-                    <h3>📈 Triggers tidslinjen</h3>
-                    <button type="button" class="panel-toggle-btn" aria-expanded="true" aria-label="Dölj Triggers tidslinjen">−</button>
-                </div>
-                <div class="panel-body">
-                    <button type="button" id="triggers-launcher" class="triggers-launcher">
+                <p class="search-hint">
+                    <span>Prova:</span>
+                    <button type="button" class="hint-chip" data-ticker="AAPL">Apple</button>
+                    <button type="button" class="hint-chip" data-ticker="VOLV-B.ST">Volvo</button>
+                    <button type="button" class="hint-chip" data-ticker="NVDA">Nvidia</button>
+                    <button type="button" class="hint-chip" data-ticker="ERIC-B.ST">Ericsson</button>
+                </p>
+            </div>
+
+            <div class="panels">
+                <details class="panel" id="scales-panel">
+                    <summary>
+                        <span class="panel-heading">
+                            <span class="panel-title">Betygsskala</span>
+                            <span class="panel-summary" id="scales-summary">Standard</span>
+                        </span>
+                        <span class="chevron" aria-hidden="true"></span>
+                    </summary>
+                    <div class="panel-body">
+                        <ul id="scales-list" class="option-list"></ul>
+                        <button type="button" id="create-scale-btn" class="link-btn">+ Skapa egen betygsskala</button>
+                    </div>
+                </details>
+
+                <details class="panel" id="recent-panel">
+                    <summary>
+                        <span class="panel-heading">
+                            <span class="panel-title">Senast analyserade</span>
+                            <span class="panel-summary" id="recent-summary">Inga än</span>
+                        </span>
+                        <span class="chevron" aria-hidden="true"></span>
+                    </summary>
+                    <div class="panel-body">
+                        <ol id="recent-list" class="recent-list"></ol>
+                        <p id="recent-empty" class="muted small">Bolag du analyserar dyker upp här.</p>
+                    </div>
+                </details>
+
+                <details class="panel" id="triggers-panel">
+                    <summary>
+                        <span class="panel-heading">
+                            <span class="panel-title">Kommande kurshändelser</span>
+                            <span class="panel-summary" id="triggers-summary">Nästa 60 dagarna</span>
+                        </span>
+                        <span class="chevron" aria-hidden="true"></span>
+                    </summary>
+                    <div class="panel-body">
                         <div class="triggers-mini-table-wrap">
                             <table class="triggers-mini-table">
-                                <tbody id="triggers-mini-table-body"></tbody>
+                                <tbody id="triggers-mini-table-body">
+                                    <tr><td class="muted small">Laddar…</td></tr>
+                                </tbody>
                             </table>
                         </div>
-                        <span class="triggers-launcher-cta">Öppna tidslinjen →</span>
-                    </button>
+                        <button type="button" id="triggers-launcher" class="link-btn">Visa som tidslinje →</button>
+                    </div>
+                </details>
+            </div>
+
+            <div id="status" class="status" role="status" aria-live="polite"></div>
+
+            <section id="result" class="result hidden" aria-labelledby="company-name">
+                <div class="result-header">
+                    <div class="result-identity">
+                        <h2 id="company-name"></h2>
+                        <div class="result-meta">
+                            <span id="result-ticker" class="ticker-chip"></span>
+                            <span id="ticker-price" class="result-price"></span>
+                            <span id="ticker-industry" class="industry-tag"></span>
+                        </div>
+                        <div class="result-scale">
+                            <span id="result-scale-avatar" class="avatar avatar-xs hidden"><img alt=""></span>
+                            <span>Betygsskala: <strong id="result-scale-name"></strong></span>
+                        </div>
+                    </div>
+
+                    <div id="score-gauge" class="score-gauge">
+                        <svg viewBox="0 0 120 120" aria-hidden="true">
+                            <circle class="gauge-track" cx="60" cy="60" r="52" pathLength="100"/>
+                            <circle id="gauge-value" class="gauge-value" cx="60" cy="60" r="52" pathLength="100" stroke-dasharray="0 100"/>
+                        </svg>
+                        <div class="gauge-center">
+                            <span id="score-value" class="gauge-number"></span>
+                            <span class="gauge-max">av 100</span>
+                        </div>
+                        <span id="score-verdict" class="gauge-verdict"></span>
+                    </div>
+                </div>
+
+                <div class="stat-row">
+                    <div class="stat" id="stat-year-change">
+                        <span class="stat-label">Kurs senaste året</span>
+                        <span id="year-change-value" class="stat-value"></span>
+                    </div>
+                    <div class="stat">
+                        <span class="stat-label">Nästa rapport</span>
+                        <span id="next-report-value" class="stat-value"></span>
+                    </div>
+                    <div class="stat" id="stat-fear-greed">
+                        <span class="stat-label">Fear &amp; Greed</span>
+                        <span class="stat-value"><span id="fear-greed-value"></span> <span id="fear-greed-rating" class="fear-greed-rating"></span></span>
+                    </div>
+                </div>
+
+                <div class="description-wrap">
+                    <p id="company-description" class="description clamped"></p>
+                    <button type="button" id="description-toggle" class="link-btn hidden">Visa mer</button>
+                </div>
+
+                <div class="result-section chart-card">
+                    <div class="chart-controls">
+                        <div class="chart-ranges" id="chart-ranges">
+                            <button type="button" data-period="1d">1D</button>
+                            <button type="button" data-period="1w">1V</button>
+                            <button type="button" data-period="1y" class="active">1Å</button>
+                            <button type="button" data-period="5y">5Å</button>
+                            <button type="button" data-period="10y">10Å</button>
+                        </div>
+                        <button type="button" id="macd-toggle" class="indicator-toggle" aria-pressed="false">MACD</button>
+                    </div>
+                    <svg id="chart-svg" viewBox="0 0 640 220" preserveAspectRatio="none"></svg>
+                    <svg id="macd-svg" viewBox="0 0 640 110" preserveAspectRatio="none" class="hidden"></svg>
+                </div>
+
+                <div class="columns">
+                    <div class="result-section">
+                        <h3 class="section-title">Styrkor</h3>
+                        <ul id="positives-list" class="signal-list positives"></ul>
+                    </div>
+                    <div class="result-section">
+                        <h3 class="section-title">Svagheter</h3>
+                        <ul id="negatives-list" class="signal-list negatives"></ul>
+                    </div>
+                </div>
+
+                <div class="result-section">
+                    <h3 class="section-title">Kommande händelser</h3>
+                    <ul id="upcoming-events-list" class="upcoming-events-list"></ul>
+                </div>
+
+                <div class="result-section">
+                    <h3 class="section-title">Nyckeltal <span id="scale-label" class="section-subtitle"></span></h3>
+                    <div class="table-scroll">
+                        <table id="metrics-table">
+                            <thead>
+                                <tr><th>Nyckeltal</th><th>Värde</th><th>Idealvärde</th><th>Delbetyg</th><th>Vikt</th></tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
                 </div>
             </section>
-
-            <section id="feedback-panel">
-                <div class="panel-header">
-                    <h3>💬 Feedback</h3>
-                    <button type="button" class="panel-toggle-btn" aria-expanded="true" aria-label="Dölj Feedback">−</button>
-                </div>
-                <div class="panel-body">
-                    <div id="feedback-quick-options" class="feedback-quick-options"></div>
-                    <div id="feedback-explain" class="hidden">
-                        <p id="feedback-explain-label" class="feedback-explain-label"></p>
-                        <textarea id="feedback-text" placeholder="Berätta mer..." maxlength="1000"></textarea>
-                        <button type="button" id="feedback-send-btn">Skicka feedback</button>
-                    </div>
-                    <span id="feedback-status" class="hidden"></span>
-                </div>
-            </section>
-        </div>
-
-        <div id="status"></div>
-
-        <section id="result" class="hidden">
-            <div class="result-header">
-                <div>
-                    <h2 id="company-name"></h2>
-                    <span id="ticker-price"></span>
-                    <span id="ticker-industry" class="industry-tag"></span>
-                    <span id="result-scale-avatar" class="avatar avatar-md hidden"><img alt=""></span>
-                    <span id="result-scale-badge" class="scale-badge"></span>
-                </div>
-                <div class="badge-stack">
-                    <div class="score-badge" id="score-badge">
-                        <span id="score-value"></span>
-                        <span class="score-label">/ 100</span>
-                    </div>
-                    <div id="fear-greed-badge" class="fear-greed-badge hidden">
-                        <span class="fear-greed-title">Fear &amp; Greed</span>
-                        <span id="fear-greed-value" class="fear-greed-value"></span>
-                        <span id="fear-greed-rating" class="fear-greed-rating"></span>
-                    </div>
-                    <div id="next-report-badge" class="fear-greed-badge">
-                        <span class="fear-greed-title">Nästa rapport</span>
-                        <span id="next-report-value" class="fear-greed-value"></span>
-                    </div>
-                </div>
-            </div>
-
-            <p id="company-description" class="description"></p>
-
-            <div class="chart-card">
-                <div class="chart-controls">
-                    <div class="chart-ranges" id="chart-ranges">
-                        <button type="button" data-period="1d">Dag</button>
-                        <button type="button" data-period="1w">Vecka</button>
-                        <button type="button" data-period="1y" class="active">1 år</button>
-                        <button type="button" data-period="5y">5 år</button>
-                        <button type="button" data-period="10y">10 år</button>
-                    </div>
-                    <button type="button" id="macd-toggle" class="indicator-toggle" aria-pressed="false">MACD (12, 26, 9)</button>
-                </div>
-                <svg id="chart-svg" viewBox="0 0 640 220" preserveAspectRatio="none"></svg>
-                <svg id="macd-svg" viewBox="0 0 640 110" preserveAspectRatio="none" class="hidden"></svg>
-            </div>
-
-            <div class="columns">
-                <div class="col">
-                    <h3>Positivt</h3>
-                    <ul id="positives-list" class="positives"></ul>
-                </div>
-                <div class="col">
-                    <h3>Negativt</h3>
-                    <ul id="negatives-list" class="negatives"></ul>
-                </div>
-            </div>
-
-            <div class="upcoming-events-card">
-                <h3>Kommande händelser</h3>
-                <ul id="upcoming-events-list" class="upcoming-events-list"></ul>
-            </div>
-
-            <h3>Nyckeltal i betygsskalan <span id="scale-label" class="scale-label"></span></h3>
-            <div class="table-scroll">
-                <table id="metrics-table">
-                    <thead>
-                        <tr><th>Nyckeltal</th><th>Värde</th><th>Idealvärde</th><th>Delbetyg</th><th>Vikt</th></tr>
-                    </thead>
-                    <tbody></tbody>
-                </table>
-            </div>
-
-            <div id="result-chat-link" class="hidden">
-                <div class="panel-header">
-                    <h3>💬 Chatt om <span id="result-chat-ticker-label"></span></h3>
-                </div>
-                <div id="result-chat-rooms"></div>
-            </div>
         </section>
-        </div>
 
-        <section id="scale-editor" class="hidden">
+        <section id="scale-editor" class="view card-view hidden">
             <button type="button" id="scale-editor-back" class="editor-back-btn">← Tillbaka</button>
             <h2 id="scale-editor-title">Skapa egen betygsskala</h2>
 
@@ -264,7 +233,7 @@
             <div id="scale-sector-tabs" class="scale-sector-tabs" role="tablist"></div>
 
             <div class="scale-slot-actions">
-                <select id="copy-builtin-select"></select>
+                <select id="copy-builtin-select" aria-label="Kopiera nyckeltal från"></select>
                 <button type="button" id="copy-builtin-btn">Kopiera nyckeltal</button>
                 <span id="scale-weight-indicator" class="weight-indicator"></span>
             </div>
@@ -273,88 +242,53 @@
             <button type="button" id="add-metric-btn" class="add-metric-btn">+ Lägg till nyckeltal</button>
 
             <div id="metric-picker" class="metric-picker hidden">
-                <input type="text" id="metric-picker-search" placeholder="Sök nyckeltal...">
+                <input type="text" id="metric-picker-search" placeholder="Sök nyckeltal…">
                 <ul id="metric-picker-list"></ul>
             </div>
 
             <div class="scale-editor-footer">
                 <span id="scale-editor-error" class="editor-error hidden"></span>
-                <button type="button" id="scale-save-btn">Spara betygsskala</button>
+                <button type="button" id="scale-save-btn" class="btn-primary">Spara betygsskala</button>
             </div>
         </section>
 
-        <section id="user-profile" class="hidden">
-            <button type="button" id="user-profile-back" class="editor-back-btn">← Tillbaka</button>
+        <section id="account-view" class="view card-view hidden">
+            <button type="button" id="account-back" class="editor-back-btn">← Tillbaka</button>
+            <h2 id="account-title">Konto</h2>
+            <p id="account-meta" class="muted"></p>
 
-            <div id="user-profile-header">
-                <span id="user-profile-avatar" class="avatar avatar-lg"></span>
-                <div>
-                    <h2 id="user-profile-username"></h2>
-                    <p id="user-profile-meta" class="muted"></p>
-                </div>
+            <div class="account-section">
+                <h3 class="section-title">Accentfärg</h3>
+                <p class="muted small">Färgen på knappar och markeringar. Gäller bara när du är inloggad.</p>
+                <div id="account-color-controls" class="account-color-controls"></div>
             </div>
 
-            <div id="user-profile-avatar-controls" class="hidden">
-                <input type="file" id="user-profile-avatar-input" accept="image/png,image/jpeg,image/webp" class="hidden">
-                <span id="user-profile-avatar-error" class="editor-error hidden"></span>
-            </div>
-
-            <div id="user-profile-color-section" class="hidden">
-                <h3>Färg på detaljer</h3>
-                <p class="muted">Välj din egen accentfärg för knappar, ramar och andra detaljer på sidan. Bara du ser skillnaden.</p>
-                <div id="user-profile-color-controls"></div>
-            </div>
-
-            <h3>Biografi</h3>
-            <p id="user-profile-bio" class="muted"></p>
-            <div id="user-profile-bio-controls" class="hidden"></div>
-
-            <h3>Betygsätt kontot</h3>
-            <div id="user-profile-rating" class="star-rating user-profile-rating"></div>
-
-            <h3>Betygsskalor skapade av användaren</h3>
-            <ul id="user-profile-scales" class="scale-list-plain"></ul>
-            <p id="user-profile-scales-empty" class="muted hidden">Inga egna betygsskalor än.</p>
-
-            <div id="user-profile-feedback-section" class="hidden">
-                <h3>Feedback från besökare</h3>
-                <p class="muted">Bara du ser det här.</p>
+            <div id="account-feedback-section" class="account-section hidden">
+                <h3 class="section-title">Inkommen feedback</h3>
+                <p class="muted small">Bara synligt för dig.</p>
 
                 <div id="feedback-chart-wrap" class="hidden">
                     <div id="feedback-chart"></div>
                     <ul id="feedback-chart-legend" class="feedback-chart-legend"></ul>
                 </div>
 
-                <ul id="user-profile-feedback-list" class="feedback-list"></ul>
-                <p id="user-profile-feedback-empty" class="muted hidden">Ingen feedback än.</p>
+                <ul id="account-feedback-list" class="feedback-list"></ul>
+                <p id="account-feedback-empty" class="muted hidden">Ingen feedback än.</p>
             </div>
         </section>
 
-        <section id="chat-room" class="hidden">
-            <button type="button" id="chat-room-back" class="editor-back-btn">← Tillbaka</button>
-            <h2 id="chat-room-title"></h2>
-            <p id="chat-room-meta" class="muted"></p>
-            <button type="button" id="chat-room-ticker-btn" class="hidden"></button>
-
-            <ul id="chat-room-messages"></ul>
-            <p id="chat-room-empty" class="muted hidden">Inga meddelanden än — skriv det första!</p>
-
-            <form id="chat-room-form">
-                <input type="text" id="chat-room-input" placeholder="Skriv ett meddelande..." autocomplete="off" maxlength="500">
-                <button type="submit">Skicka</button>
-            </form>
-            <span id="chat-room-error" class="editor-error hidden"></span>
-        </section>
-
-        <section id="triggers-timeline" class="hidden">
+        <section id="triggers-timeline" class="view card-view hidden">
             <button type="button" id="triggers-back" class="editor-back-btn">← Tillbaka</button>
 
             <div class="triggers-timeline-header">
-                <h2>Triggers tidslinjen</h2>
+                <div>
+                    <h2>Kommande kurshändelser</h2>
+                    <p id="triggers-disclaimer" class="muted small triggers-disclaimer"></p>
+                </div>
                 <div class="triggers-count-tabs" role="tablist">
                     <button type="button" class="triggers-count-tab" data-count="5">Topp 5</button>
                     <button type="button" class="triggers-count-tab" data-count="10">Topp 10</button>
-                    <button type="button" class="triggers-count-tab active" data-count="20">Alla 20</button>
+                    <button type="button" class="triggers-count-tab active" data-count="20">Alla</button>
                 </div>
             </div>
 
@@ -369,34 +303,77 @@
                 </div>
             </div>
         </section>
+    </main>
 
-        <div id="trigger-detail-overlay" class="trigger-detail-overlay hidden">
-            <div id="trigger-detail-card" class="trigger-detail-card">
-                <button type="button" id="trigger-detail-close" class="trigger-detail-close" aria-label="Stäng">✕</button>
-                <span id="trigger-detail-rank" class="timeline-event-rank"></span>
-                <h3 id="trigger-detail-company"></h3>
-                <p id="trigger-detail-date" class="trigger-detail-date"></p>
-                <p id="trigger-detail-description" class="trigger-detail-description"></p>
+    <footer class="site-footer">
+        <div class="container footer-inner">
+            <p class="footer-brand">© {{ current_year }} Aktiebetyg</p>
+            <p class="footer-disclaimer">Data från Yahoo Finance. Betygen är automatiska beräkningar utifrån offentliga nyckeltal och utgör inte finansiell rådgivning.</p>
+            <button type="button" id="feedback-open-btn" class="link-btn">Lämna feedback</button>
+        </div>
+    </footer>
 
-                <div class="trigger-outcome trigger-outcome-up">
-                    <div class="trigger-outcome-head">
-                        <span>↑ Positivt utfall</span>
-                        <span id="trigger-detail-impact-up"></span>
-                    </div>
-                    <p id="trigger-detail-outcome-up"></p>
+    <dialog id="login-dialog" class="dialog" aria-labelledby="login-dialog-title">
+        <form id="login-form" class="dialog-body">
+            <button type="button" class="dialog-close" data-close aria-label="Stäng">×</button>
+            <h2 id="login-dialog-title">Logga in</h2>
+            <p id="login-notice" class="muted small hidden"></p>
+            <label class="editor-field">
+                Användarnamn
+                <input type="text" id="auth-username" autocomplete="username" required>
+            </label>
+            <label class="editor-field">
+                Lösenord
+                <input type="password" id="auth-password" autocomplete="current-password" required>
+            </label>
+            <span id="login-error" class="editor-error hidden"></span>
+            <button type="submit" id="login-submit-btn" class="btn-primary btn-block">Logga in</button>
+            <button type="button" id="login-toggle-btn" class="link-btn">Inget konto? Skapa ett</button>
+        </form>
+    </dialog>
+
+    <dialog id="feedback-dialog" class="dialog" aria-labelledby="feedback-dialog-title">
+        <div class="dialog-body">
+            <button type="button" class="dialog-close" data-close aria-label="Stäng">×</button>
+            <h2 id="feedback-dialog-title">Lämna feedback</h2>
+            <p class="muted small">Vad gäller det?</p>
+            <div id="feedback-quick-options" class="feedback-quick-options"></div>
+            <div id="feedback-explain" class="hidden">
+                <label class="editor-field">
+                    <span id="feedback-explain-label"></span>
+                    <textarea id="feedback-text" rows="4" placeholder="Beskriv gärna så konkret som möjligt…" maxlength="1000"></textarea>
+                </label>
+                <button type="button" id="feedback-send-btn" class="btn-primary btn-block">Skicka</button>
+            </div>
+            <p id="feedback-status" class="feedback-status hidden"></p>
+        </div>
+    </dialog>
+
+    <div id="trigger-detail-overlay" class="trigger-detail-overlay hidden">
+        <div id="trigger-detail-card" class="trigger-detail-card" role="dialog" aria-modal="true" aria-labelledby="trigger-detail-company">
+            <button type="button" id="trigger-detail-close" class="trigger-detail-close" aria-label="Stäng">×</button>
+            <span id="trigger-detail-rank" class="timeline-event-rank"></span>
+            <h3 id="trigger-detail-company"></h3>
+            <p id="trigger-detail-date" class="trigger-detail-date"></p>
+            <p id="trigger-detail-description" class="trigger-detail-description"></p>
+
+            <div class="trigger-outcome trigger-outcome-up">
+                <div class="trigger-outcome-head">
+                    <span>Positivt utfall</span>
+                    <span id="trigger-detail-impact-up"></span>
                 </div>
+                <p id="trigger-detail-outcome-up"></p>
+            </div>
 
-                <div class="trigger-outcome trigger-outcome-down">
-                    <div class="trigger-outcome-head">
-                        <span>↓ Negativt utfall</span>
-                        <span id="trigger-detail-impact-down"></span>
-                    </div>
-                    <p id="trigger-detail-outcome-down"></p>
+            <div class="trigger-outcome trigger-outcome-down">
+                <div class="trigger-outcome-head">
+                    <span>Negativt utfall</span>
+                    <span id="trigger-detail-impact-down"></span>
                 </div>
+                <p id="trigger-detail-outcome-down"></p>
             </div>
         </div>
-        </div>
-    </main>
+    </div>
 
     <script src="{{ asset_url('app.js') }}"></script>
 </body>

@@ -1,29 +1,60 @@
-const form = document.getElementById("search-form");
-const input = document.getElementById("ticker-input");
-const suggestionsEl = document.getElementById("suggestions");
-const statusEl = document.getElementById("status");
-const result = document.getElementById("result");
-
 // ---------------------------------------------------------------------------
-// Ihopfällbara rutor - "Senast sökta"/"Sök användare"/"Sök betygsskalor" kan
-// fällas ihop till bara rubriken (t.ex. för en städigare vy), samma knapp
-// fäller ut den igen. Generell för alla tre - inget särfall per ruta.
+// Aktiebetyg - all klientlogik i en fil (ingen byggkedja). Sidan öppnas
+// direkt i verktyget utan inloggning; ett konto behövs bara för att spara
+// egna betygsskalor, välja egen accentfärg och skicka feedback.
 // ---------------------------------------------------------------------------
-document.querySelectorAll(".panel-toggle-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-        const section = btn.closest("section");
-        const title = section.querySelector(".panel-header h3").textContent;
-        const collapsed = section.classList.toggle("panel-collapsed");
-        btn.textContent = collapsed ? "+" : "−";
-        btn.setAttribute("aria-expanded", String(!collapsed));
-        btn.setAttribute("aria-label", (collapsed ? "Visa " : "Dölj ") + title);
-    });
-});
 
-const VIEW_STYLE_LABELS = {
-    growth: "Tillväxtvy",
-    stability: "Stabil vy",
-};
+const $ = (id) => document.getElementById(id);
+
+function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = text;
+    return node;
+}
+
+// Huvudvyn och de tre helsidesvyerna (skalredigeraren, kontot, tidslinjen)
+// visas en i taget.
+const VIEWS = ["main-view", "scale-editor", "account-view", "triggers-timeline"];
+
+function showView(id) {
+    VIEWS.forEach((viewId) => $(viewId).classList.toggle("hidden", viewId !== id));
+    window.scrollTo(0, 0);
+}
+
+function readStorage(key, fallback) {
+    try {
+        const raw = localStorage.getItem(key);
+        return raw ? JSON.parse(raw) : fallback;
+    } catch (err) {
+        return fallback;
+    }
+}
+
+function writeStorage(key, value) {
+    try {
+        localStorage.setItem(key, JSON.stringify(value));
+    } catch (err) {
+        // Privat läge/full lagring - inställningen sparas bara inte.
+    }
+}
+
+function formatAccountDate(timestamp) {
+    if (!timestamp) return "okänt datum";
+    return new Date(timestamp * 1000).toLocaleDateString("sv-SE", { year: "numeric", month: "long", day: "numeric" });
+}
+
+function scoreClass(score) {
+    if (score >= 70) return "good";
+    if (score >= 40) return "medium";
+    return "bad";
+}
+
+function scoreVerdict(score) {
+    if (score >= 70) return "Starkt";
+    if (score >= 40) return "Medel";
+    return "Svagt";
+}
 
 const RATING_LABELS = {
     "extreme fear": "Extrem rädsla",
@@ -33,84 +64,33 @@ const RATING_LABELS = {
     "extreme greed": "Extrem girighet",
 };
 
+// Rädsla i marknaden är ett köpläge i Fear & Greed-logiken, girighet en
+// varningssignal - därav "good" för rädsla.
 function ratingClass(rating) {
     if (rating === "extreme fear" || rating === "fear") return "good";
     if (rating === "greed" || rating === "extreme greed") return "bad";
     return "neutral";
 }
 
-function renderFearGreed(fearGreed) {
-    const badge = document.getElementById("fear-greed-badge");
-    if (!fearGreed || fearGreed.score === undefined) {
-        badge.classList.add("hidden");
-        return;
-    }
-    document.getElementById("fear-greed-value").textContent = `${fearGreed.score}/100`;
-    const ratingEl = document.getElementById("fear-greed-rating");
-    ratingEl.textContent = RATING_LABELS[fearGreed.rating] || fearGreed.rating;
-    ratingEl.className = `fear-greed-rating ${ratingClass(fearGreed.rating)}`;
-    badge.classList.remove("hidden");
-}
+// ---------------------------------------------------------------------------
+// Sökfält med förslag
+// ---------------------------------------------------------------------------
 
-// Nästa rapport (liten ruta, alltid synlig) + "Kommande händelser" (upp
-// till tre - rapportdatum, X-dag/utdelning, räkenskapsårets slut) visas
-// för ALLA bolag oavsett vald betygsskala, se scoring.py:s
-// _upcoming_events. "Okänt"/en tom-lista-text istället för att dölja
-// rutan/sektionen om inget hittades - de ska alltid synas på samma ställe.
-function renderUpcomingEvents(data) {
-    document.getElementById("next-report-value").textContent = data.next_report_date
-        ? formatAccountDate(data.next_report_date)
-        : "Okänt";
-
-    const listEl = document.getElementById("upcoming-events-list");
-    listEl.innerHTML = "";
-    const events = data.upcoming_events || [];
-
-    if (events.length === 0) {
-        const li = document.createElement("li");
-        li.className = "muted";
-        li.textContent = "Inga kända kommande händelser hittades.";
-        listEl.appendChild(li);
-        return;
-    }
-
-    events.forEach((event) => {
-        const li = document.createElement("li");
-
-        const label = document.createElement("span");
-        label.className = "upcoming-event-label";
-        label.textContent = event.label;
-        li.appendChild(label);
-
-        const date = document.createElement("span");
-        date.className = "upcoming-event-date";
-        date.textContent = formatAccountDate(event.date);
-        li.appendChild(date);
-
-        listEl.appendChild(li);
-    });
-}
-
-// Ticker-autocomplete - återanvänds både av huvudsökrutan (väljer man ett
-// förslag analyseras aktien direkt) och av "länka till en aktie"-fältet när
-// man skapar en community-chatt (väljer man ett förslag fylls bara fältet i).
-function createTickerAutocomplete(inputEl, suggestionsListEl, onSelect) {
+function createTickerAutocomplete(inputEl, listEl, onSelect) {
     let abortController = null;
     let debounceTimer = null;
     let activeIndex = -1;
     let suggestions = [];
 
     function hide() {
-        suggestionsListEl.classList.add("hidden");
-        suggestionsListEl.innerHTML = "";
+        listEl.classList.add("hidden");
+        listEl.innerHTML = "";
         suggestions = [];
         activeIndex = -1;
     }
 
     function updateActive() {
-        [...suggestionsListEl.children].forEach((li, i) => {
-            li.classList.toggle("active", i === activeIndex);
-        });
+        [...listEl.children].forEach((li, i) => li.classList.toggle("active", i === activeIndex));
     }
 
     function pick(match) {
@@ -122,54 +102,47 @@ function createTickerAutocomplete(inputEl, suggestionsListEl, onSelect) {
     function render(matches) {
         suggestions = matches;
         activeIndex = -1;
-        suggestionsListEl.innerHTML = "";
-
+        listEl.innerHTML = "";
         if (matches.length === 0) {
             hide();
             return;
         }
-
         matches.forEach((match) => {
-            const li = document.createElement("li");
-            li.innerHTML = `<span>${match.name}</span><span class="suggestion-symbol">${match.symbol}${match.exchange ? " · " + match.exchange : ""}</span>`;
+            const li = el("li");
+            li.setAttribute("role", "option");
+            li.appendChild(el("span", "suggestion-name", match.name));
+            li.appendChild(el("span", "suggestion-symbol", match.exchange ? `${match.symbol} · ${match.exchange}` : match.symbol));
             li.addEventListener("mousedown", (e) => {
                 // mousedown (före blur) så klicket hinner registreras innan listan döljs
                 e.preventDefault();
                 pick(match);
             });
-            suggestionsListEl.appendChild(li);
+            listEl.appendChild(li);
         });
-
-        suggestionsListEl.classList.remove("hidden");
+        listEl.classList.remove("hidden");
     }
 
     inputEl.addEventListener("input", () => {
         const query = inputEl.value.trim();
         clearTimeout(debounceTimer);
-
         if (query.length < 2) {
             hide();
             return;
         }
-
         debounceTimer = setTimeout(async () => {
             if (abortController) abortController.abort();
             abortController = new AbortController();
-
             try {
-                const res = await fetch(`/api/search/${encodeURIComponent(query)}`, {
-                    signal: abortController.signal,
-                });
+                const res = await fetch(`/api/search/${encodeURIComponent(query)}`, { signal: abortController.signal });
                 render(await res.json());
             } catch (err) {
                 if (err.name !== "AbortError") hide();
             }
-        }, 250);
+        }, 200);
     });
 
     inputEl.addEventListener("keydown", (e) => {
-        if (suggestionsListEl.classList.contains("hidden") || suggestions.length === 0) return;
-
+        if (listEl.classList.contains("hidden") || suggestions.length === 0) return;
         if (e.key === "ArrowDown") {
             e.preventDefault();
             activeIndex = Math.min(activeIndex + 1, suggestions.length - 1);
@@ -187,71 +160,51 @@ function createTickerAutocomplete(inputEl, suggestionsListEl, onSelect) {
     });
 
     document.addEventListener("click", (e) => {
-        if (!suggestionsListEl.contains(e.target) && e.target !== inputEl) {
-            hide();
-        }
+        if (!listEl.contains(e.target) && e.target !== inputEl) hide();
     });
 
     return { hide };
 }
 
-const tickerAutocomplete = createTickerAutocomplete(input, suggestionsEl, (match) => runAnalysis(match.symbol));
+// ---------------------------------------------------------------------------
+// Analys
+// ---------------------------------------------------------------------------
 
-const top10List = document.getElementById("top10-list");
-const top10Empty = document.getElementById("top10-empty");
+const form = $("search-form");
+const input = $("ticker-input");
+const statusEl = $("status");
+const resultEl = $("result");
+const analyzeBtn = form.querySelector('button[type="submit"]');
 
-function scoreClass(score) {
-    if (score >= 70) return "good";
-    if (score >= 40) return "medium";
-    return "bad";
-}
+const tickerAutocomplete = createTickerAutocomplete(input, $("suggestions"), (match) => runAnalysis(match.symbol));
 
-async function loadTop10() {
-    // Namnet "top10" är historiskt (listan sorterade tidigare på högst
-    // betyg) - den visar nu istället de senast sökta aktierna.
-    try {
-        const res = await fetch("/api/recent");
-        const entries = await res.json();
-
-        top10List.innerHTML = "";
-        if (entries.length === 0) {
-            top10Empty.classList.remove("hidden");
-            return;
-        }
-        top10Empty.classList.add("hidden");
-
-        entries.forEach((entry) => {
-            const li = document.createElement("li");
-            const industry = entry.industry || entry.sector || "";
-            li.innerHTML = `
-                <span class="top10-name">${entry.name} <span class="top10-ticker">${entry.ticker}</span></span>
-                ${industry ? `<span class="top10-industry">${industry}</span>` : ""}
-                <span class="top10-score ${scoreClass(entry.score)}">${entry.score}</span>
-            `;
-            li.addEventListener("click", () => {
-                input.value = entry.ticker;
-                runAnalysis(entry.ticker);
-            });
-            top10List.appendChild(li);
-        });
-    } catch (err) {
-        // Topplistan är en extra funktion - misslyckas hämtningen visar vi bara ingenting.
-    }
-}
+let lastResult = null;
 
 form.addEventListener("submit", (e) => {
     e.preventDefault();
-    tickerAutocomplete.hide();
-    const ticker = input.value.trim();
-    if (!ticker) return;
-    runAnalysis(ticker);
+    runAnalysis(input.value);
 });
 
-async function runAnalysis(ticker) {
-    statusEl.textContent = `Hämtar data för ${ticker.toUpperCase()}...`;
-    statusEl.classList.remove("error");
-    result.classList.add("hidden");
-    form.querySelector("button").disabled = true;
+document.querySelectorAll(".hint-chip").forEach((chip) => {
+    chip.addEventListener("click", () => {
+        input.value = chip.dataset.ticker;
+        runAnalysis(chip.dataset.ticker);
+    });
+});
+
+function setStatus(text, kind) {
+    statusEl.textContent = text;
+    statusEl.className = kind ? `status status-${kind}` : "status";
+}
+
+async function runAnalysis(rawTicker) {
+    const ticker = (rawTicker || "").trim();
+    if (!ticker) return;
+
+    tickerAutocomplete.hide();
+    setStatus(`Analyserar ${ticker.toUpperCase()}…`, "loading");
+    resultEl.classList.add("hidden");
+    analyzeBtn.disabled = true;
     currentTicker = ticker;
 
     try {
@@ -261,106 +214,185 @@ async function runAnalysis(ticker) {
         const data = await res.json();
 
         if (!res.ok || data.error) {
-            statusEl.textContent = data.error || "Kunde inte hämta data.";
-            statusEl.classList.add("error");
+            setStatus(data.error || "Kunde inte hämta data för bolaget.", "error");
             return;
         }
 
+        setStatus("");
         renderResult(data);
-        statusEl.textContent = "";
-        loadTop10();
-        checkResultChat(data.ticker);
+        rememberRecent(data);
+        updateShareUrl(data.ticker, data.name);
     } catch (err) {
-        statusEl.textContent = "Nätverksfel: kunde inte nå servern.";
-        statusEl.classList.add("error");
+        setStatus("Kunde inte nå servern. Försök igen om en stund.", "error");
     } finally {
-        form.querySelector("button").disabled = false;
+        analyzeBtn.disabled = false;
     }
 }
 
+// Delbar länk: ?aktie=TICKER öppnar analysen direkt (se init längst ned).
+function updateShareUrl(ticker, name) {
+    const url = new URL(window.location.href);
+    url.searchParams.set("aktie", ticker);
+    window.history.replaceState(null, "", url);
+    document.title = `${name} – Aktiebetyg`;
+}
+
 function renderResult(data) {
-    document.getElementById("company-name").textContent = `${data.name} (${data.ticker})`;
-    document.getElementById("ticker-price").textContent = data.price
-        ? `Pris: ${data.price} ${data.currency}`
-        : "";
-    document.getElementById("ticker-industry").textContent = data.industry || data.sector || "";
-    document.getElementById("result-scale-badge").textContent = currentScaleDisplayName() || "";
-    updateScaleAvatar(document.getElementById("result-scale-avatar"), currentScaleEntry());
-    document.getElementById("company-description").textContent = data.description || "";
-    const viewLabel = data.view_style_label || VIEW_STYLE_LABELS[data.view_style] || null;
-    document.getElementById("scale-label").textContent = data.scale
-        ? (viewLabel ? `(${data.scale} · ${viewLabel})` : `(${data.scale})`)
-        : "";
+    lastResult = data;
+
+    $("company-name").textContent = data.name;
+    $("result-ticker").textContent = data.ticker;
+    $("ticker-price").textContent = data.price ? `${data.price} ${data.currency || ""}`.trim() : "";
+    $("ticker-industry").textContent = data.industry || data.sector || "";
+    renderResultScale(data);
+
+    renderScoreGauge(data.score);
+    renderYearChange(data.chart);
     renderFearGreed(data.fear_greed);
-    renderUpcomingEvents(data);
+    $("next-report-value").textContent = data.next_report_date ? formatAccountDate(data.next_report_date) : "Okänt";
+    renderDescription(data.description || "");
 
-    const scoreValue = document.getElementById("score-value");
-    const scoreBadge = document.getElementById("score-badge");
-    scoreValue.textContent = data.score !== null ? data.score : "?";
+    renderSignalList($("positives-list"), data.positives, "Inga tydliga styrkor i tillgänglig data.");
+    renderSignalList($("negatives-list"), data.negatives, "Inga tydliga svagheter i tillgänglig data.");
+    renderUpcomingEvents(data.upcoming_events || []);
+    renderMetricsTable(data.metrics || []);
 
-    scoreBadge.classList.remove("good", "medium", "bad");
-    if (data.score === null) {
-        // no class
-    } else if (data.score >= 70) {
-        scoreBadge.classList.add("good");
-    } else if (data.score >= 40) {
-        scoreBadge.classList.add("medium");
-    } else {
-        scoreBadge.classList.add("bad");
-    }
-
-    const positivesList = document.getElementById("positives-list");
-    positivesList.innerHTML = "";
-    if (data.positives.length === 0) {
-        positivesList.innerHTML = "<li>Inga tydliga styrkor hittades i tillgänglig data.</li>";
-    } else {
-        data.positives.forEach((text) => {
-            const li = document.createElement("li");
-            li.textContent = text;
-            positivesList.appendChild(li);
-        });
-    }
-
-    const negativesList = document.getElementById("negatives-list");
-    negativesList.innerHTML = "";
-    if (data.negatives.length === 0) {
-        negativesList.innerHTML = "<li>Inga tydliga svagheter hittades i tillgänglig data.</li>";
-    } else {
-        data.negatives.forEach((text) => {
-            const li = document.createElement("li");
-            li.textContent = text;
-            negativesList.appendChild(li);
-        });
-    }
-
-    const tbody = document.querySelector("#metrics-table tbody");
-    tbody.innerHTML = "";
-    data.metrics.forEach((m) => {
-        const tr = document.createElement("tr");
-        const cls = scoreClass(m.score);
-        tr.innerHTML = `
-            <td>${m.label}</td>
-            <td class="metric-value ${cls}">${m.value}</td>
-            <td class="metric-ideal">${m.ideal || "–"}</td>
-            <td class="metric-score ${cls}">${m.score} / 100</td>
-            <td>${Math.round(m.weight * 100)}%</td>
-        `;
-        tbody.appendChild(tr);
-    });
-
-    result.classList.remove("hidden");
-    result.scrollIntoView({ behavior: "smooth", block: "start" });
+    resultEl.classList.remove("hidden");
+    resultEl.scrollIntoView({ behavior: "smooth", block: "start" });
 
     currentTicker = data.ticker;
     if (currentChartPeriod === "1y" && data.chart) {
-        // /api/analyze skickar redan med ett års kursdata (den hämtas ändå
-        // internt för Fear & Greed/MA200) - slipper då ett extra
-        // nätverksanrop för att rita startgrafen.
+        // /api/analyze skickar redan med ett års kursdata - slipper ett
+        // extra nätverksanrop för startgrafen.
         drawChart(data.chart, "1y");
     } else {
         loadChart(currentTicker, currentChartPeriod);
     }
 }
+
+// Skalans namn i resultatet - visningsnamnet (t.ex. "Warren Buffett"),
+// inte det lagrade namnet. Körs om när skallistan laddats klart, ifall en
+// analys via delad länk hann renderas innan dess.
+function renderResultScale(data) {
+    const entry = currentScaleEntry();
+    $("result-scale-name").textContent = entry ? entry.name : "Egen skala";
+
+    const avatarEl = $("result-scale-avatar");
+    avatarEl.classList.toggle("hidden", !(entry && entry.avatar));
+    if (entry && entry.avatar) {
+        const img = avatarEl.querySelector("img");
+        img.src = entry.avatar;
+        img.alt = entry.name;
+    }
+
+    let label = data.scale || "";
+    if (entry && entry.storedName && entry.storedName !== entry.name) {
+        label = label.replace(entry.storedName, entry.name);
+    }
+    $("scale-label").textContent = label ? `· ${label}` : "";
+}
+
+function renderScoreGauge(score) {
+    const gauge = $("score-gauge");
+    const hasScore = score !== null && score !== undefined;
+    gauge.classList.remove("good", "medium", "bad", "empty");
+    gauge.classList.add(hasScore ? scoreClass(score) : "empty");
+    $("gauge-value").setAttribute("stroke-dasharray", `${hasScore ? score : 0} 100`);
+    $("score-value").textContent = hasScore ? score : "–";
+    $("score-verdict").textContent = hasScore ? scoreVerdict(score) : "Otillräcklig data";
+}
+
+function renderYearChange(chart) {
+    const stat = $("stat-year-change");
+    const points = (chart && chart.points) || [];
+    if (points.length < 2 || !points[0].close) {
+        stat.classList.add("hidden");
+        return;
+    }
+    const first = points[0].close;
+    const last = points[points.length - 1].close;
+    const pct = ((last - first) / first) * 100;
+    const valueEl = $("year-change-value");
+    valueEl.textContent = `${pct >= 0 ? "+" : "−"}${Math.abs(pct).toFixed(1)} %`;
+    valueEl.className = `stat-value ${pct >= 0 ? "up" : "down"}`;
+    stat.classList.remove("hidden");
+}
+
+function renderFearGreed(fearGreed) {
+    const stat = $("stat-fear-greed");
+    if (!fearGreed || fearGreed.score === undefined) {
+        stat.classList.add("hidden");
+        return;
+    }
+    $("fear-greed-value").textContent = `${fearGreed.score}/100`;
+    const ratingEl = $("fear-greed-rating");
+    ratingEl.textContent = RATING_LABELS[fearGreed.rating] || fearGreed.rating;
+    ratingEl.className = `fear-greed-rating ${ratingClass(fearGreed.rating)}`;
+    stat.classList.remove("hidden");
+}
+
+const descriptionEl = $("company-description");
+const descriptionToggle = $("description-toggle");
+
+function renderDescription(text) {
+    descriptionEl.textContent = text;
+    descriptionEl.classList.add("clamped");
+    descriptionToggle.textContent = "Visa mer";
+    // Mäts efter att texten satts - knappen behövs bara om texten faktiskt kapas.
+    requestAnimationFrame(() => {
+        descriptionToggle.classList.toggle("hidden", descriptionEl.scrollHeight <= descriptionEl.clientHeight + 2);
+    });
+}
+
+descriptionToggle.addEventListener("click", () => {
+    const expanded = descriptionEl.classList.toggle("clamped") === false;
+    descriptionToggle.textContent = expanded ? "Visa mindre" : "Visa mer";
+});
+
+function renderSignalList(listEl, items, emptyText) {
+    listEl.innerHTML = "";
+    if (!items || items.length === 0) {
+        listEl.appendChild(el("li", "signal-empty", emptyText));
+        return;
+    }
+    items.forEach((text) => listEl.appendChild(el("li", null, text)));
+}
+
+function renderUpcomingEvents(events) {
+    const listEl = $("upcoming-events-list");
+    listEl.innerHTML = "";
+    if (events.length === 0) {
+        listEl.appendChild(el("li", "muted", "Inga kända kommande händelser."));
+        return;
+    }
+    events.forEach((event) => {
+        const li = el("li");
+        li.appendChild(el("span", "upcoming-event-label", event.label));
+        li.appendChild(el("span", "upcoming-event-date", formatAccountDate(event.date)));
+        listEl.appendChild(li);
+    });
+}
+
+function renderMetricsTable(metrics) {
+    const tbody = document.querySelector("#metrics-table tbody");
+    tbody.innerHTML = "";
+    metrics.forEach((m) => {
+        const cls = scoreClass(m.score);
+        const tr = el("tr");
+        tr.appendChild(el("td", "metric-label", m.label));
+        tr.appendChild(el("td", `metric-value ${cls}`, m.value));
+        tr.appendChild(el("td", "metric-ideal", m.ideal || "–"));
+        const scoreTd = el("td", "metric-score");
+        scoreTd.appendChild(el("span", `score-pill ${cls}`, String(m.score)));
+        tr.appendChild(scoreTd);
+        tr.appendChild(el("td", "metric-weight", `${Math.round(m.weight * 100)} %`));
+        tbody.appendChild(tr);
+    });
+}
+
+// ---------------------------------------------------------------------------
+// Kursgraf och MACD
+// ---------------------------------------------------------------------------
 
 let currentTicker = null;
 let currentChartPeriod = "1y";
@@ -600,812 +632,233 @@ function drawChart(data, period) {
 }
 
 // ---------------------------------------------------------------------------
-// Betygsskalor: de tre inbyggda (549L-skalorna, motsvarar det som förut var
-// tillväxt/stabil/vanlig-knapparna) + användarens egna, sparade skalor.
-// currentScaleId styr vilken skala som används vid nästa analys och skickas
-// som ?scale= till /api/analyze - "growth"/"stability" viktar om appens
-// vanliga profiler precis som innan, "default" är oförändrat normalläge,
-// "custom:<id>" är en egen skala.
+// Betygsskalor: tre grundskalor (viktar om appens branschprofiler, se
+// ?scale= i app.py), sajtens kuraterade investerarprofiler (skapade av
+// 549L) och användarens egna. currentScaleId skickas som ?scale= till
+// /api/analyze och sparas lokalt så valet finns kvar vid nästa besök.
 // ---------------------------------------------------------------------------
 
 const BUILTIN_SCALES = [
-    { id: "growth", name: "549L Tillväxt Bolag" },
-    { id: "stability", name: "549L Stabila Bolag" },
-    { id: "default", name: "549L Vanliga bolag" },
+    { id: "default", name: "Standard", description: "Branschanpassade nyckeltal med neutral viktning." },
+    { id: "growth", name: "Tillväxt", description: "Väger upp tillväxt och lönsamhetsutveckling." },
+    { id: "stability", name: "Stabila bolag", description: "Väger upp balansräkning, kassaflöde och utdelning." },
 ];
 
-// Listan visar bara de MAX_VISIBLE_SCALES högst rankade skalorna (obetygsatta
-// sist) - sökrutan går igenom ALLA skalor utan den gränsen, så en skala som
-// inte råkar ligga i topp-3 ändå går att hitta och välja.
-const MAX_VISIBLE_SCALES = 3;
+const PUBLIC_SCALE_OWNER = "549L";
 
-let currentScaleId = "default";
+// Visningsnamn för sajtens investerarprofiler, nycklade på skalans lagrade namn.
+const EXPERT_SCALES = {
+    "Warren Buffets Scale": {
+        name: "Warren Buffett",
+        description: "Kvalitetsbolag med hög avkastning på kapitalet, starka marginaler och låg skuld.",
+        avatar: "/static/images/warren_buffett.jpg",
+    },
+    "Benjamin Grahams Scale": {
+        name: "Benjamin Graham",
+        description: "Värdeinvestering med säkerhetsmarginal – lågt P/E och P/B, stark balansräkning.",
+        avatar: "/static/images/benjamin_graham.jpg",
+    },
+};
+
+const SCALE_STORAGE_KEY = "aktiebetyg:scale";
+let currentScaleId = readStorage(SCALE_STORAGE_KEY, "default");
 let customScales = [];
-let scaleRatings = {}; // { rawId: {average, count} }
-let scalesSearchQuery = "";
 
-const scalesListEl = document.getElementById("scales-list");
-const createScaleBtn = document.getElementById("create-scale-btn");
-const scalesSearchInput = document.getElementById("scales-search");
+const scalesListEl = $("scales-list");
+const createScaleBtn = $("create-scale-btn");
 
-function allScaleEntries() {
-    const builtin = BUILTIN_SCALES.map((s) => ({ rawId: s.id, scaleId: s.id, name: s.name, isCustom: false }));
-    const custom = customScales.map((s) => ({ rawId: s.id, scaleId: `custom:${s.id}`, name: s.name, isCustom: true, createdBy: s.created_by }));
+function scaleEntries() {
+    const builtin = BUILTIN_SCALES.map((s) => ({
+        scaleId: s.id,
+        rawId: s.id,
+        name: s.name,
+        storedName: s.name,
+        description: s.description,
+        group: "builtin",
+    }));
+
+    const custom = customScales.map((s) => {
+        const isPublic = s.created_by === PUBLIC_SCALE_OWNER;
+        const expert = isPublic ? EXPERT_SCALES[s.name] : null;
+        return {
+            scaleId: `custom:${s.id}`,
+            rawId: s.id,
+            storedName: s.name,
+            name: expert ? expert.name : s.name,
+            description: expert ? expert.description : isPublic ? "Kuraterad betygsskala." : "Din egen betygsskala.",
+            avatar: expert ? expert.avatar : null,
+            group: isPublic ? "expert" : "own",
+            canEdit: Boolean(currentUser) && s.created_by === currentUser.username,
+        };
+    });
+
     return [...builtin, ...custom];
+}
+
+function currentScaleEntry() {
+    return scaleEntries().find((e) => e.scaleId === currentScaleId) || null;
 }
 
 async function loadScales() {
     try {
-        const [scalesRes, ratingsRes] = await Promise.all([
-            fetch("/api/scales"),
-            fetch("/api/ratings"),
-        ]);
-        customScales = await scalesRes.json();
-        scaleRatings = await ratingsRes.json();
+        const res = await fetch("/api/scales");
+        customScales = await res.json();
     } catch (err) {
         customScales = [];
-        scaleRatings = {};
     }
-    renderScalesList();
+    // En sparad egen skala som inte längre finns (borttagen, eller tillhör
+    // ett konto man loggat ut från) - fall tillbaka på standard.
+    if (!currentScaleEntry()) {
+        currentScaleId = "default";
+        writeStorage(SCALE_STORAGE_KEY, currentScaleId);
+    }
+    renderScales();
+    if (lastResult) renderResultScale(lastResult);
 }
 
-function ratingFor(rawId) {
-    return scaleRatings[rawId] || { average: null, count: 0 };
-}
-
-function renderScalesList() {
+function renderScales() {
     scalesListEl.innerHTML = "";
+    const entries = scaleEntries();
+    const groups = [
+        ["builtin", "Grundskalor"],
+        ["expert", "Investerarprofiler"],
+        ["own", "Mina skalor"],
+    ];
 
-    let entries = allScaleEntries();
-    const q = scalesSearchQuery.trim().toLowerCase();
-    if (q) {
-        entries = entries.filter((e) => e.name.toLowerCase().includes(q));
-    }
+    groups.forEach(([key, label]) => {
+        const items = entries.filter((e) => e.group === key);
+        if (items.length === 0) return;
+        scalesListEl.appendChild(el("li", "option-group-label", label));
+        items.forEach((entry) => scalesListEl.appendChild(buildScaleOption(entry)));
+    });
 
-    // Högst betygsatta överst. Obetygsatta (average null) sorteras sist,
-    // och behåller annars sin ursprungliga ordning (inbyggda skalor först).
-    entries = entries
-        .map((e, i) => ({ ...e, _rating: ratingFor(e.rawId), _order: i }))
-        .sort((a, b) => {
-            const ra = a._rating.average;
-            const rb = b._rating.average;
-            if (ra === null && rb === null) return a._order - b._order;
-            if (ra === null) return 1;
-            if (rb === null) return -1;
-            return rb - ra;
-        });
-
-    if (!q) {
-        entries = entries.slice(0, MAX_VISIBLE_SCALES);
-    }
-
-    if (entries.length === 0) {
-        const li = document.createElement("li");
-        li.className = "muted";
-        li.textContent = "Inga betygsskalor matchade sökningen.";
-        scalesListEl.appendChild(li);
-        return;
-    }
-
-    entries.forEach((entry) => scalesListEl.appendChild(buildScaleRow(entry)));
+    const current = currentScaleEntry();
+    $("scales-summary").textContent = current ? current.name : "Standard";
 }
 
-function buildScaleRow(entry) {
-    const { scaleId, rawId, name, isCustom, createdBy } = entry;
-    const li = document.createElement("li");
-    li.className = "scale-row" + (scaleId === currentScaleId ? " active" : "");
+function buildScaleOption(entry) {
+    const isActive = entry.scaleId === currentScaleId;
+    const li = el("li", isActive ? "option active" : "option");
 
-    const topRow = document.createElement("div");
-    topRow.className = "scale-row-top";
-
-    const nameSpan = document.createElement("span");
-    nameSpan.className = "scale-row-name";
-    nameSpan.textContent = name;
-    nameSpan.addEventListener("click", () => selectScale(scaleId));
-
-    const avatarInfo = philosopherAvatarFor(entry);
-    if (avatarInfo) {
-        const identity = document.createElement("div");
-        identity.className = "user-row-identity";
-        const avatarEl = document.createElement("span");
-        avatarEl.className = "avatar avatar-sm";
+    const btn = el("button", "option-main");
+    btn.type = "button";
+    btn.setAttribute("aria-pressed", String(isActive));
+    if (entry.avatar) {
+        const avatar = el("span", "avatar avatar-sm");
         const img = document.createElement("img");
-        img.src = avatarInfo.src;
-        img.alt = avatarInfo.alt;
-        avatarEl.appendChild(img);
-        identity.appendChild(avatarEl);
-        identity.appendChild(nameSpan);
-        topRow.appendChild(identity);
-    } else {
-        topRow.appendChild(nameSpan);
+        img.src = entry.avatar;
+        img.alt = "";
+        img.loading = "lazy";
+        avatar.appendChild(img);
+        btn.appendChild(avatar);
     }
+    const text = el("span", "option-text");
+    text.appendChild(el("span", "option-name", entry.name));
+    text.appendChild(el("span", "option-desc", entry.description));
+    btn.appendChild(text);
+    btn.appendChild(el("span", "option-check"));
+    btn.addEventListener("click", () => selectScale(entry.scaleId));
+    li.appendChild(btn);
 
-    // Man får bara redigera/ta bort betygsskalor man själv skapat (en
-    // admin undantaget) - annars skulle vem som helst inloggad kunna ändra
-    // eller radera andras skalor. Servern kollar samma sak - det här är
-    // bara för att inte ens visa knapparna när de ändå skulle nekas.
-    const isOwnScale = isCustom && (createdBy === currentUsername || currentIsAdmin);
+    if (entry.canEdit) {
+        const actions = el("div", "option-actions");
 
-    if (isOwnScale) {
-        const actions = document.createElement("span");
-        actions.className = "scale-row-actions";
-
-        const editBtn = document.createElement("button");
+        const editBtn = el("button", "link-btn", "Redigera");
         editBtn.type = "button";
-        editBtn.className = "scale-row-icon-btn";
-        editBtn.textContent = "✎";
-        editBtn.setAttribute("aria-label", `Redigera ${name}`);
-        editBtn.addEventListener("click", (e) => {
-            e.stopPropagation();
-            openScaleEditor(rawId);
-        });
+        editBtn.addEventListener("click", () => openScaleEditor(entry.rawId));
         actions.appendChild(editBtn);
 
-        const deleteBtn = document.createElement("button");
+        const deleteBtn = el("button", "link-btn link-danger", "Ta bort");
         deleteBtn.type = "button";
-        deleteBtn.className = "scale-row-icon-btn";
-        deleteBtn.textContent = "✕";
-        deleteBtn.setAttribute("aria-label", `Ta bort ${name}`);
-        deleteBtn.addEventListener("click", async (e) => {
-            e.stopPropagation();
-            if (!confirm(`Ta bort betygsskalan "${name}"?`)) return;
-            await fetch(`/api/scales/${rawId}`, { method: "DELETE" });
-            if (currentScaleId === scaleId) selectScale("default");
+        deleteBtn.addEventListener("click", async () => {
+            if (!confirm(`Ta bort betygsskalan "${entry.name}"?`)) return;
+            await fetch(`/api/scales/${entry.rawId}`, { method: "DELETE" });
+            if (currentScaleId === entry.scaleId) selectScale("default");
             loadScales();
         });
         actions.appendChild(deleteBtn);
 
-        topRow.appendChild(buildStarRating(rawId));
-        topRow.appendChild(actions);
-    } else {
-        topRow.appendChild(buildStarRating(rawId));
+        li.appendChild(actions);
     }
-
-    li.appendChild(topRow);
 
     return li;
 }
 
-function buildStarRating(rawId) {
-    const wrap = document.createElement("div");
-    wrap.className = "star-rating";
-
-    const rating = ratingFor(rawId);
-    const filled = rating.average !== null ? Math.round(rating.average) : 0;
-
-    for (let i = 1; i <= 5; i++) {
-        const star = document.createElement("button");
-        star.type = "button";
-        star.className = "star" + (i <= filled ? " filled" : "");
-        star.textContent = "★";
-        star.setAttribute("aria-label", `Betygsätt ${i} av 5 stjärnor`);
-        star.addEventListener("click", async (e) => {
-            e.stopPropagation();
-            if (!requireLogin("betygsätta en betygsskala")) return;
-            try {
-                const res = await fetch(`/api/scales/${rawId}/rating`, {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ stars: i }),
-                });
-                scaleRatings[rawId] = await res.json();
-            } catch (err) {
-                // Betyget är en extra funktion - misslyckas anropet lämnas listan bara oförändrad.
-            }
-            renderScalesList();
-        });
-        wrap.appendChild(star);
-    }
-
-    const countLabel = document.createElement("span");
-    countLabel.className = "star-rating-count";
-    countLabel.textContent = rating.count > 0
-        ? `${rating.average.toFixed(1)} (${rating.count})`
-        : "Inga betyg än";
-    wrap.appendChild(countLabel);
-
-    return wrap;
-}
-
-scalesSearchInput.addEventListener("input", () => {
-    scalesSearchQuery = scalesSearchInput.value;
-    renderScalesList();
-});
-
 function selectScale(scaleId) {
     currentScaleId = scaleId;
-    renderScalesList();
-    if (currentTicker) runAnalysis(currentTicker);
-}
-
-// Namnet på den just nu valda betygsskalan (inbyggd eller egen) - visas som
-// en egen markering i analysrutan (se renderResult) så man alltid vet
-// vilken skala man tittar på, istället för att sidans färg ändrades (togs
-// bort - enda stället man numera ändrar sidans färg är i sin egen profil).
-function currentScaleEntry() {
-    return allScaleEntries().find((e) => e.scaleId === currentScaleId) || null;
-}
-
-function currentScaleDisplayName() {
-    const entry = currentScaleEntry();
-    return entry ? entry.name : null;
-}
-
-// Porträtt av respektive skalas grundare - visas bredvid skalnamnet både i
-// analysrutan (se renderResult) och i skallistan (se buildScaleRow), så man
-// direkt känner igen vems filosofi man tittar på.
-const PHILOSOPHER_AVATARS = {
-    "Warren Buffets Scale": { src: "/static/images/warren_buffett.jpg", alt: "Warren Buffett" },
-    "Benjamin Grahams Scale": { src: "/static/images/benjamin_graham.jpg", alt: "Benjamin Graham" },
-};
-
-// Bara skalor 549L själv skapat ska visa ett porträtt - annars skulle vem
-// som helst kunna få Buffetts bild på sin egen skala bara genom att döpa
-// den likadant.
-function philosopherAvatarFor(entry) {
-    if (!entry || !entry.isCustom || entry.createdBy !== "549L") return null;
-    return PHILOSOPHER_AVATARS[entry.name] || null;
-}
-
-function updateScaleAvatar(el, entry) {
-    const info = philosopherAvatarFor(entry);
-    el.classList.toggle("hidden", !info);
-    if (!info) return;
-    const img = el.querySelector("img");
-    img.src = info.src;
-    img.alt = info.alt;
+    writeStorage(SCALE_STORAGE_KEY, scaleId);
+    renderScales();
+    if (currentTicker && !resultEl.classList.contains("hidden")) runAnalysis(currentTicker);
 }
 
 // ---------------------------------------------------------------------------
-// Sök användare - hittar konton på sidan och öppnar en profilsida med
-// kontots betygsskalor, när det skapades, och ett stjärnbetyg (1-5) på
-// själva kontot. Utan sökord visas bara de högst rankade kontona (samma
-// mönster som betygsskalor-listan) - sökningen visar alla träffar,
-// oavsett hur högt de är rankade.
+// Senast analyserade - sparas på kontot för inloggade (se history_store.py),
+// annars lokalt i webbläsaren.
 // ---------------------------------------------------------------------------
 
-const usersListEl = document.getElementById("users-list");
-const usersEmptyEl = document.getElementById("users-empty");
-const usersSearchInput = document.getElementById("users-search");
-let usersSearchDebounce = null;
+const RECENT_STORAGE_KEY = "aktiebetyg:recent";
+const MAX_RECENT = 5;
+const recentListEl = $("recent-list");
 
-// Profilbild med bokstavsavatar som reserv - delas av kontofältet,
-// användarlistan och profilsidan.
-function avatarInitial(username) {
-    return (username || "?").trim().charAt(0).toUpperCase();
-}
-
-function renderAvatarInto(el, username, avatarUrl) {
-    el.innerHTML = "";
-    if (avatarUrl) {
-        const img = document.createElement("img");
-        img.src = avatarUrl;
-        img.alt = username;
-        el.appendChild(img);
-    } else {
-        el.textContent = avatarInitial(username);
-    }
-}
-
-async function loadUsers(query = "") {
-    try {
-        const res = await fetch(`/api/users?q=${encodeURIComponent(query)}`);
-        renderUsersList(await res.json());
-    } catch (err) {
-        // Användarsökningen är en extra funktion - misslyckas hämtningen visar vi bara ingenting.
-    }
-}
-
-function buildReadonlyStars(rating) {
-    const wrap = document.createElement("div");
-    wrap.className = "star-rating";
-    const filled = rating.average !== null ? Math.round(rating.average) : 0;
-    for (let i = 1; i <= 5; i++) {
-        const star = document.createElement("span");
-        star.className = "star" + (i <= filled ? " filled" : "");
-        star.textContent = "★";
-        wrap.appendChild(star);
-    }
-    const countLabel = document.createElement("span");
-    countLabel.className = "star-rating-count";
-    countLabel.textContent = rating.count > 0 ? `${rating.average.toFixed(1)} (${rating.count})` : "Inga betyg än";
-    wrap.appendChild(countLabel);
-    return wrap;
-}
-
-function renderUsersList(users) {
-    usersListEl.innerHTML = "";
-    if (users.length === 0) {
-        usersEmptyEl.classList.remove("hidden");
+async function loadRecent() {
+    if (!currentUser) {
+        renderRecent(readStorage(RECENT_STORAGE_KEY, []));
         return;
     }
-    usersEmptyEl.classList.add("hidden");
-
-    users.forEach((user) => {
-        const li = document.createElement("li");
-        li.className = "scale-row";
-
-        const topRow = document.createElement("div");
-        topRow.className = "scale-row-top";
-
-        // Avatar + namn hör ihop och ska aldrig separeras av en radbrytning
-        // (till skillnad från stjärnbetyget, som gärna får hamna på en egen
-        // rad när det är trångt) - därför en egen undergrupp här.
-        const identity = document.createElement("span");
-        identity.className = "user-row-identity";
-
-        const avatar = document.createElement("span");
-        avatar.className = "avatar avatar-sm";
-        renderAvatarInto(avatar, user.username, user.avatar);
-        identity.appendChild(avatar);
-
-        const nameSpan = document.createElement("span");
-        nameSpan.className = "scale-row-name";
-        nameSpan.textContent = user.is_admin ? `${user.username} (admin)` : user.username;
-        identity.appendChild(nameSpan);
-
-        topRow.appendChild(identity);
-        topRow.appendChild(buildReadonlyStars(user.rating));
-
-        li.appendChild(topRow);
-        li.addEventListener("click", () => openUserProfile(user.username));
-        usersListEl.appendChild(li);
-    });
-}
-
-usersSearchInput.addEventListener("input", () => {
-    clearTimeout(usersSearchDebounce);
-    const query = usersSearchInput.value;
-    usersSearchDebounce = setTimeout(() => loadUsers(query), 250);
-});
-
-loadUsers();
-
-// --- Användarens profilsida ---
-
-const userProfileEl = document.getElementById("user-profile");
-const userProfileAvatarEl = document.getElementById("user-profile-avatar");
-const userProfileUsernameEl = document.getElementById("user-profile-username");
-const userProfileMetaEl = document.getElementById("user-profile-meta");
-const userProfileRatingEl = document.getElementById("user-profile-rating");
-const userProfileScalesEl = document.getElementById("user-profile-scales");
-const userProfileScalesEmptyEl = document.getElementById("user-profile-scales-empty");
-const userProfileBackBtn = document.getElementById("user-profile-back");
-const userProfileAvatarControlsEl = document.getElementById("user-profile-avatar-controls");
-const userProfileAvatarInput = document.getElementById("user-profile-avatar-input");
-const userProfileAvatarErrorEl = document.getElementById("user-profile-avatar-error");
-const userProfileBioEl = document.getElementById("user-profile-bio");
-const userProfileBioControlsEl = document.getElementById("user-profile-bio-controls");
-const userProfileColorSectionEl = document.getElementById("user-profile-color-section");
-const userProfileColorControlsEl = document.getElementById("user-profile-color-controls");
-const userProfileFeedbackSectionEl = document.getElementById("user-profile-feedback-section");
-const userProfileFeedbackListEl = document.getElementById("user-profile-feedback-list");
-const userProfileFeedbackEmptyEl = document.getElementById("user-profile-feedback-empty");
-const feedbackChartWrapEl = document.getElementById("feedback-chart-wrap");
-const feedbackChartEl = document.getElementById("feedback-chart");
-const feedbackChartLegendEl = document.getElementById("feedback-chart-legend");
-
-// Egen accentfärg - ersätter --accent (se style.css) genom hela sidan när
-// man är inloggad. Enda stället man kan ändra den är i sin egen profil -
-// vilken betygsskala man valt påverkar den inte (se selectScale/renderResult
-// för hur skalvalet istället visas, som en egen markering i analysrutan).
-function applyAccentColor(color) {
-    if (color) {
-        document.documentElement.style.setProperty("--accent", color);
-    } else {
-        document.documentElement.style.removeProperty("--accent");
-    }
-}
-
-// "Byt profilbild"/"Ta bort profilbild" byggs (och rivs ned) i DOM:en här
-// istället för att bara döljas med CSS - så knapparna aldrig kan finnas
-// kvar av misstag när man tittar på någon annans profil.
-function renderOwnAvatarControls(isOwnProfile, hasAvatar) {
-    userProfileAvatarControlsEl.querySelectorAll("button").forEach((btn) => btn.remove());
-    userProfileAvatarControlsEl.classList.toggle("hidden", !isOwnProfile);
-    if (!isOwnProfile) return;
-
-    const changeBtn = document.createElement("button");
-    changeBtn.type = "button";
-    changeBtn.textContent = "Byt profilbild";
-    changeBtn.addEventListener("click", () => userProfileAvatarInput.click());
-
-    if (hasAvatar) {
-        const removeBtn = document.createElement("button");
-        removeBtn.type = "button";
-        removeBtn.textContent = "Ta bort profilbild";
-        removeBtn.addEventListener("click", removeOwnAvatar);
-        userProfileAvatarInput.after(changeBtn, removeBtn);
-    } else {
-        userProfileAvatarInput.after(changeBtn);
-    }
-}
-
-// Redigeringsfältet för biografin byggs (och rivs ned) i DOM:en på samma
-// sätt som profilbildens knappar - existerar bara alls när man tittar på
-// sitt eget konto, så det aldrig kan hamna kvar redigerbart på någon
-// annans profil.
-function renderOwnBioControls(isOwnProfile, bio) {
-    userProfileBioControlsEl.innerHTML = "";
-    userProfileBioControlsEl.classList.toggle("hidden", !isOwnProfile);
-    if (!isOwnProfile) return;
-
-    const textarea = document.createElement("textarea");
-    textarea.className = "user-profile-bio-input";
-    textarea.maxLength = 500;
-    textarea.placeholder = "Skriv något om dig själv...";
-    textarea.value = bio;
-
-    const actions = document.createElement("div");
-    actions.className = "user-profile-bio-actions";
-
-    const saveBtn = document.createElement("button");
-    saveBtn.type = "button";
-    saveBtn.textContent = "Spara biografi";
-
-    const errorEl = document.createElement("span");
-    errorEl.className = "editor-error hidden";
-
-    saveBtn.addEventListener("click", async () => {
-        errorEl.classList.add("hidden");
-        try {
-            const res = await fetch("/api/me/bio", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ bio: textarea.value }),
-            });
-            const data = await res.json();
-            if (!res.ok) {
-                errorEl.textContent = data.error || "Kunde inte spara biografin.";
-                errorEl.classList.remove("hidden");
-                return;
-            }
-            textarea.value = data.bio;
-            userProfileBioEl.textContent = data.bio || "Ingen biografi än.";
-        } catch (err) {
-            errorEl.textContent = "Nätverksfel: kunde inte nå servern.";
-            errorEl.classList.remove("hidden");
-        }
-    });
-
-    actions.appendChild(saveBtn);
-    actions.appendChild(errorEl);
-    userProfileBioControlsEl.appendChild(textarea);
-    userProfileBioControlsEl.appendChild(actions);
-}
-
-// Färgväljaren byggs (och rivs ned) i DOM:en på samma sätt som
-// biografins redigeringsfält - existerar bara alls när man tittar på
-// sitt eget konto.
-function renderOwnColorControls(isOwnProfile, color) {
-    userProfileColorControlsEl.innerHTML = "";
-    userProfileColorSectionEl.classList.toggle("hidden", !isOwnProfile);
-    if (!isOwnProfile) return;
-
-    const colorInput = document.createElement("input");
-    colorInput.type = "color";
-    colorInput.value = color || "#f5c518";
-
-    const saveBtn = document.createElement("button");
-    saveBtn.type = "button";
-    saveBtn.textContent = "Spara färg";
-
-    const errorEl = document.createElement("span");
-    errorEl.className = "editor-error hidden";
-
-    saveBtn.addEventListener("click", async () => {
-        errorEl.classList.add("hidden");
-        try {
-            const res = await fetch("/api/me/color", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ color: colorInput.value }),
-            });
-            const data = await res.json();
-            if (!res.ok) {
-                errorEl.textContent = data.error || "Kunde inte spara färgen.";
-                errorEl.classList.remove("hidden");
-                return;
-            }
-            currentAccentColor = data.accent_color;
-            applyAccentColor(currentAccentColor);
-            renderOwnColorControls(true, currentAccentColor);
-        } catch (err) {
-            errorEl.textContent = "Nätverksfel: kunde inte nå servern.";
-            errorEl.classList.remove("hidden");
-        }
-    });
-
-    userProfileColorControlsEl.appendChild(colorInput);
-    userProfileColorControlsEl.appendChild(saveBtn);
-
-    if (color) {
-        const resetBtn = document.createElement("button");
-        resetBtn.type = "button";
-        resetBtn.className = "login-toggle-btn";
-        resetBtn.textContent = "Återställ till standard";
-        resetBtn.addEventListener("click", async () => {
-            errorEl.classList.add("hidden");
-            try {
-                const res = await fetch("/api/me/color", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ color: null }),
-                });
-                const data = await res.json();
-                if (!res.ok) {
-                    errorEl.textContent = data.error || "Kunde inte återställa färgen.";
-                    errorEl.classList.remove("hidden");
-                    return;
-                }
-                currentAccentColor = data.accent_color;
-                applyAccentColor(currentAccentColor);
-                renderOwnColorControls(true, currentAccentColor);
-            } catch (err) {
-                errorEl.textContent = "Nätverksfel: kunde inte nå servern.";
-                errorEl.classList.remove("hidden");
-            }
-        });
-        userProfileColorControlsEl.appendChild(resetBtn);
-    }
-
-    userProfileColorControlsEl.appendChild(errorEl);
-}
-
-function formatAccountDate(timestamp) {
-    if (!timestamp) return "okänt datum";
-    return new Date(timestamp * 1000).toLocaleDateString("sv-SE", { year: "numeric", month: "long", day: "numeric" });
-}
-
-// Feedback-listan visas bara på 549L:s (adminkontots) EGEN profil - byggs
-// (och rivs ned) i DOM:en på samma sätt som avatar/biografi/färg-
-// kontrollerna ovan, så den aldrig kan hamna kvar synlig av misstag på
-// någon annans profil. Servern nekar ändå GET /api/feedback för alla
-// andra (se app.py), det här är bara för att slippa ett onödigt
-// 403-anrop/en tom ruta för alla utom en.
-async function renderOwnFeedbackSection(showFeedback) {
-    userProfileFeedbackSectionEl.classList.toggle("hidden", !showFeedback);
-    if (!showFeedback) return;
-
-    userProfileFeedbackListEl.innerHTML = "";
-    feedbackChartWrapEl.classList.add("hidden");
     try {
-        const res = await fetch("/api/feedback");
-        if (!res.ok) return;
-        const entries = await res.json();
-
-        renderFeedbackChart(entries);
-
-        if (entries.length === 0) {
-            userProfileFeedbackEmptyEl.classList.remove("hidden");
-            return;
-        }
-        userProfileFeedbackEmptyEl.classList.add("hidden");
-
-        entries.forEach((entry) => {
-            const li = document.createElement("li");
-
-            const textEl = document.createElement("span");
-            textEl.className = "feedback-list-text";
-            textEl.textContent = entry.text;
-            li.appendChild(textEl);
-
-            const metaEl = document.createElement("span");
-            metaEl.className = "feedback-list-meta";
-            metaEl.textContent = `${entry.username} · ${formatAccountDate(entry.created_at)}`;
-            li.appendChild(metaEl);
-
-            userProfileFeedbackListEl.appendChild(li);
-        });
+        const res = await fetch("/api/recent");
+        renderRecent(await res.json());
     } catch (err) {
-        // Feedbacklistan är en extra funktion - misslyckas hämtningen visas bara inget.
+        renderRecent([]);
     }
 }
 
-function buildInteractiveUserStars(username, rating) {
-    const wrap = document.createElement("div");
-    wrap.className = "star-rating";
-    const filled = rating.average !== null ? Math.round(rating.average) : 0;
-
-    for (let i = 1; i <= 5; i++) {
-        const star = document.createElement("button");
-        star.type = "button";
-        star.className = "star" + (i <= filled ? " filled" : "");
-        star.textContent = "★";
-        star.setAttribute("aria-label", `Betygsätt ${i} av 5 stjärnor`);
-        star.addEventListener("click", async () => {
-            if (!requireLogin("betygsätta en användare")) return;
-            try {
-                const res = await fetch(`/api/users/${encodeURIComponent(username)}/rating`, {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ stars: i }),
-                });
-                const updated = await res.json();
-                userProfileRatingEl.innerHTML = "";
-                userProfileRatingEl.appendChild(buildInteractiveUserStars(username, updated));
-                loadUsers(usersSearchInput.value);
-            } catch (err) {
-                // Betyget är en extra funktion - misslyckas anropet ändras inget.
-            }
-        });
-        wrap.appendChild(star);
-    }
-
-    const countLabel = document.createElement("span");
-    countLabel.className = "star-rating-count";
-    countLabel.textContent = rating.count > 0 ? `${rating.average.toFixed(1)} (${rating.count})` : "Inga betyg än";
-    wrap.appendChild(countLabel);
-
-    return wrap;
-}
-
-async function openUserProfile(username) {
-    // Fail-safe: nollställ kontrollerna direkt, innan vi ens vet vem som är
-    // inloggad - går hämtningen nedan fel ska "Byt profilbild"/biografins
-    // redigeringsfält ändå aldrig kunna hamna synligt av misstag.
-    renderOwnAvatarControls(false, false);
-    renderOwnBioControls(false, "");
-    renderOwnColorControls(false, null);
-    renderOwnFeedbackSection(false);
-
-    try {
-        const [profileRes, meRes] = await Promise.all([
-            fetch(`/api/users/${encodeURIComponent(username)}`),
-            fetch("/api/me"),
-        ]);
-        const account = await profileRes.json();
-        if (!profileRes.ok) return;
-
-        // Kollar vem som faktiskt är inloggad just nu (istället för att lita
-        // på den lokala `currentUsername`-variabeln) så att "Byt profilbild"
-        // aldrig kan hamna kvar synlig på någon annans profil.
-        const me = await meRes.json();
-
-        renderAvatarInto(userProfileAvatarEl, account.username, account.avatar);
-        userProfileUsernameEl.textContent = account.is_admin ? `${account.username} (admin)` : account.username;
-        userProfileMetaEl.textContent = `Medlem sedan ${formatAccountDate(account.created_at)}`;
-
-        const isOwnProfile = Boolean(me.username) && account.username === me.username;
-        renderOwnAvatarControls(isOwnProfile, isOwnProfile && Boolean(account.avatar));
-        userProfileAvatarErrorEl.classList.add("hidden");
-        // Bara 549L (och ingen annan, oavsett is_admin-flaggan) ska se
-        // feedbacken - servern nekar GET /api/feedback för alla andra
-        // ändå (se app.py), det här är bara för att inte visa en läsvy
-        // som ändå skulle misslyckas för alla utom 549L.
-        renderOwnFeedbackSection(isOwnProfile && me.username === "549L");
-
-        userProfileBioEl.textContent = account.bio || "Ingen biografi än.";
-        renderOwnBioControls(isOwnProfile, account.bio || "");
-        renderOwnColorControls(isOwnProfile, account.accent_color || null);
-
-        userProfileRatingEl.innerHTML = "";
-        userProfileRatingEl.appendChild(buildInteractiveUserStars(account.username, account.rating));
-
-        userProfileScalesEl.innerHTML = "";
-        if (account.scales.length === 0) {
-            userProfileScalesEmptyEl.classList.remove("hidden");
-        } else {
-            userProfileScalesEmptyEl.classList.add("hidden");
-            account.scales.forEach((scale) => {
-                const li = document.createElement("li");
-                li.className = "scale-row";
-
-                const topRow = document.createElement("div");
-                topRow.className = "scale-row-top";
-                const nameSpan = document.createElement("span");
-                nameSpan.className = "scale-row-name";
-                nameSpan.textContent = scale.name;
-                if (scale.color) nameSpan.style.color = scale.color;
-                topRow.appendChild(nameSpan);
-                li.appendChild(topRow);
-
-                li.appendChild(buildReadonlyStars(scale.rating));
-                li.addEventListener("click", () => {
-                    closeUserProfile();
-                    selectScale(scale.is_builtin ? scale.id : `custom:${scale.id}`);
-                });
-                userProfileScalesEl.appendChild(li);
-            });
-        }
-
-        mainViewEl.classList.add("hidden");
-        scaleEditorEl.classList.add("hidden");
-        userProfileEl.classList.remove("hidden");
-        window.scrollTo(0, 0);
-    } catch (err) {
-        // Går inte att öppna profilen - lämna kvar där man var.
-    }
-}
-
-function closeUserProfile() {
-    userProfileEl.classList.add("hidden");
-    mainViewEl.classList.remove("hidden");
-}
-
-userProfileBackBtn.addEventListener("click", closeUserProfile);
-
-// --- Profilbild - läses in lokalt, skalas ned till max 200px och
-// komprimeras till JPEG i webbläsaren innan uppladdning, så att en stor
-// telefonbild aldrig skickas rå till servern/Redis. ---
-
-function resizeImageFile(file, maxSize = 200, quality = 0.85) {
-    return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onerror = () => reject(new Error("Kunde inte läsa filen."));
-        reader.onload = () => {
-            const img = new Image();
-            img.onerror = () => reject(new Error("Filen är inte en giltig bild."));
-            img.onload = () => {
-                const scale = Math.min(1, maxSize / Math.max(img.width, img.height));
-                const w = Math.round(img.width * scale);
-                const h = Math.round(img.height * scale);
-                const canvas = document.createElement("canvas");
-                canvas.width = w;
-                canvas.height = h;
-                canvas.getContext("2d").drawImage(img, 0, 0, w, h);
-                resolve(canvas.toDataURL("image/jpeg", quality));
-            };
-            img.src = reader.result;
-        };
-        reader.readAsDataURL(file);
-    });
-}
-
-userProfileAvatarInput.addEventListener("change", async () => {
-    const file = userProfileAvatarInput.files[0];
-    userProfileAvatarInput.value = "";
-    if (!file) return;
-
-    userProfileAvatarErrorEl.classList.add("hidden");
-    if (!file.type.startsWith("image/")) {
-        userProfileAvatarErrorEl.textContent = "Välj en bildfil.";
-        userProfileAvatarErrorEl.classList.remove("hidden");
+function rememberRecent(data) {
+    if (currentUser) {
+        // Servern har redan sparat analysen på kontot.
+        loadRecent();
         return;
     }
+    if (data.score === null || data.score === undefined) return;
+    const entry = {
+        ticker: data.ticker,
+        name: data.name,
+        score: data.score,
+        industry: data.industry || data.sector || "",
+    };
+    const list = readStorage(RECENT_STORAGE_KEY, []).filter((e) => e.ticker !== entry.ticker);
+    list.unshift(entry);
+    const trimmed = list.slice(0, MAX_RECENT);
+    writeStorage(RECENT_STORAGE_KEY, trimmed);
+    renderRecent(trimmed);
+}
 
-    try {
-        const dataUrl = await resizeImageFile(file);
-        const res = await fetch("/api/me/avatar", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ image: dataUrl }),
+function renderRecent(entries) {
+    recentListEl.innerHTML = "";
+    $("recent-empty").classList.toggle("hidden", entries.length > 0);
+    $("recent-summary").textContent = entries.length > 0 ? entries.map((e) => e.ticker).slice(0, 3).join(", ") : "Inga än";
+
+    entries.forEach((entry) => {
+        const li = el("li");
+        const btn = el("button", "recent-item");
+        btn.type = "button";
+        const text = el("span", "recent-text");
+        text.appendChild(el("span", "recent-name", entry.name));
+        text.appendChild(el("span", "recent-meta", entry.industry ? `${entry.ticker} · ${entry.industry}` : entry.ticker));
+        btn.appendChild(text);
+        btn.appendChild(el("span", `score-pill ${scoreClass(entry.score)}`, String(entry.score)));
+        btn.addEventListener("click", () => {
+            input.value = entry.ticker;
+            runAnalysis(entry.ticker);
         });
-        const data = await res.json();
-        if (!res.ok) {
-            userProfileAvatarErrorEl.textContent = data.error || "Kunde inte spara profilbilden.";
-            userProfileAvatarErrorEl.classList.remove("hidden");
-            return;
-        }
-        currentAvatar = data.avatar;
-        renderAvatarInto(userProfileAvatarEl, currentUsername, currentAvatar);
-        renderAccountAvatar();
-        renderOwnAvatarControls(true, true);
-        loadUsers(usersSearchInput.value);
-    } catch (err) {
-        userProfileAvatarErrorEl.textContent = "Kunde inte läsa eller skala om bilden.";
-        userProfileAvatarErrorEl.classList.remove("hidden");
-    }
-});
-
-async function removeOwnAvatar() {
-    try {
-        await fetch("/api/me/avatar", { method: "DELETE" });
-    } catch (err) {
-        // Misslyckas anropet nätverksmässigt - lämna bilden orörd.
-        return;
-    }
-    currentAvatar = null;
-    renderAvatarInto(userProfileAvatarEl, currentUsername, null);
-    renderAccountAvatar();
-    renderOwnAvatarControls(true, false);
-    loadUsers(usersSearchInput.value);
+        li.appendChild(btn);
+        recentListEl.appendChild(li);
+    });
 }
 
 // ---------------------------------------------------------------------------
 // Skalredigeraren - skapa/redigera en egen betygsskala. Öppnas som en egen
-// fullbred sektion (#scale-editor) som ersätter huvudinnehållet (#main-view)
-// tills man går tillbaka, istället för en trång modal - det behövs plats
+// helsidesvy (#scale-editor, se showView) tills man går tillbaka, istället för en trång modal - det behövs plats
 // för branschflikar + en hel nyckeltalslista.
 // ---------------------------------------------------------------------------
 
@@ -1417,8 +870,6 @@ let editorScaleId = null; // null = skapar ny skala, annars id på skalan som re
 let editorSlots = {};     // { "default": [rader...], "sector:X": [rader...] }
 let editorActiveSlot = "default";
 
-const mainViewEl = document.getElementById("main-view");
-const scaleEditorEl = document.getElementById("scale-editor");
 const scaleEditorTitle = document.getElementById("scale-editor-title");
 const scaleEditorBack = document.getElementById("scale-editor-back");
 const scaleNameInput = document.getElementById("scale-name-input");
@@ -1485,14 +936,11 @@ async function openScaleEditor(existingId) {
     renderMetricRows();
     metricPickerEl.classList.add("hidden");
 
-    mainViewEl.classList.add("hidden");
-    scaleEditorEl.classList.remove("hidden");
-    window.scrollTo(0, 0);
+    showView("scale-editor");
 }
 
 function closeScaleEditor() {
-    scaleEditorEl.classList.add("hidden");
-    mainViewEl.classList.remove("hidden");
+    showView("main-view");
 }
 
 createScaleBtn.addEventListener("click", () => {
@@ -1830,404 +1278,413 @@ scaleSaveBtn.addEventListener("click", async () => {
 });
 
 // ---------------------------------------------------------------------------
-// Inloggning - hela sidan är låst bakom ett konto (bara användarnamn +
-// lösenord, se users_store.py). #app-content initieras (sökning, skalor,
-// historik osv.) först efter att /api/me bekräftat en aktiv inloggning.
+// Konto - frivilligt. Inloggning sker i en dialog; requireLogin() öppnar
+// den med en förklaring när man försöker göra något som kräver ett konto.
 // ---------------------------------------------------------------------------
 
-const loginGateEl = document.getElementById("login-gate");
-const loginGateTitle = document.getElementById("login-gate-title");
-const accountBarEl = document.getElementById("account-bar");
-const accountAvatarEl = document.getElementById("account-avatar");
-const accountUsernameEl = document.getElementById("account-username");
-const appContentEl = document.getElementById("app-content");
-const loginForm = document.getElementById("login-form");
-const authUsernameInput = document.getElementById("auth-username");
-const authPasswordInput = document.getElementById("auth-password");
-const loginError = document.getElementById("login-error");
-const loginSubmitBtn = document.getElementById("login-submit-btn");
-const loginToggleBtn = document.getElementById("login-toggle-btn");
-const logoutBtn = document.getElementById("logout-btn");
-const guestModeBtn = document.getElementById("guest-mode-btn");
-const loginGateGuestNoticeEl = document.getElementById("login-gate-guest-notice");
+let currentUser = null; // { username, is_admin, accent_color, created_at? }
+
+const loginDialog = $("login-dialog");
+const loginForm = $("login-form");
+const loginTitle = $("login-dialog-title");
+const loginNotice = $("login-notice");
+const loginError = $("login-error");
+const loginSubmitBtn = $("login-submit-btn");
+const loginToggleBtn = $("login-toggle-btn");
+const authUsernameInput = $("auth-username");
+const authPasswordInput = $("auth-password");
+const loginOpenBtn = $("login-open-btn");
+const accountMenuEl = $("account-menu");
+const accountBtn = $("account-btn");
+const logoutBtn = $("logout-btn");
 
 let authMode = "login"; // "login" | "register"
-let appInitialized = false;
-let currentUsername = null;
-let currentAvatar = null;
-let currentAccentColor = null;
-let currentIsAdmin = false;
-// Gästläge: bläddra fritt (sök, analysera, se skalor/profiler/community/
-// triggers) utan konto - men allt som kräver ett användarnamn (skapa en
-// skala, rösta, skriva ett meddelande, ändra sin profil) är fortfarande
-// stängt. Se requireLogin() nedan, som alla sådana knappar/formulär
-// kollar mot innan de faktiskt gör något.
-let isGuest = false;
 
-// Kallas av alla knappar/formulär som kräver ett konto - visar
-// inloggningsvyn med en förklaring istället för att försöka anropet (som
-// ändå bara skulle få 401 från servern) om man är gäst. Returnerar true
-// om man FÅR gå vidare (dvs. inte gäst).
+document.querySelectorAll("dialog [data-close]").forEach((btn) => {
+    btn.addEventListener("click", () => btn.closest("dialog").close());
+});
+
+// Klick på den mörka bakgrunden utanför en dialog stänger den.
+document.querySelectorAll("dialog").forEach((dialog) => {
+    dialog.addEventListener("click", (e) => {
+        if (e.target === dialog) dialog.close();
+    });
+});
+
+function updateAuthModeUi() {
+    const isLogin = authMode === "login";
+    loginTitle.textContent = isLogin ? "Logga in" : "Skapa konto";
+    loginSubmitBtn.textContent = isLogin ? "Logga in" : "Skapa konto";
+    loginToggleBtn.textContent = isLogin ? "Inget konto? Skapa ett" : "Har du redan ett konto? Logga in";
+    authPasswordInput.autocomplete = isLogin ? "current-password" : "new-password";
+    loginError.classList.add("hidden");
+}
+
+function openLoginDialog(notice) {
+    authMode = "login";
+    updateAuthModeUi();
+    loginNotice.textContent = notice || "";
+    loginNotice.classList.toggle("hidden", !notice);
+    loginDialog.showModal();
+    authUsernameInput.focus();
+}
+
+// Returnerar true om man är inloggad, annars öppnas inloggningen.
 function requireLogin(actionText) {
-    if (!isGuest) return true;
-    showLoggedOut();
-    loginGateGuestNoticeEl.textContent = `Logga in eller skapa ett konto för att ${actionText}.`;
-    loginGateGuestNoticeEl.classList.remove("hidden");
+    if (currentUser) return true;
+    openLoginDialog(`Logga in eller skapa ett konto för att ${actionText}.`);
     return false;
 }
 
-function renderAccountAvatar() {
-    renderAvatarInto(accountAvatarEl, currentUsername, currentAvatar);
-}
+loginOpenBtn.addEventListener("click", () => openLoginDialog());
 
-function goToOwnProfile() {
-    if (isGuest) {
-        requireLogin("se din profil");
-        return;
-    }
-    if (currentUsername) openUserProfile(currentUsername);
-}
-
-accountAvatarEl.addEventListener("click", goToOwnProfile);
-accountUsernameEl.addEventListener("click", goToOwnProfile);
-
-// ---------------------------------------------------------------------------
-// Community - namngivna, publika chattrum. Ett "General"-rum finns alltid,
-// och vem som helst inloggad kan skapa fler, valfritt länkade till en
-// specifik aktieticker - då dyker chatten upp i analysvyn för just den
-// aktien (se checkResultChat). Pollar med jämna mellanrum medan man är
-// inloggad så att andras nya meddelanden/rum dyker upp automatiskt.
-// ---------------------------------------------------------------------------
-
-let communityRooms = [];
-let communitySearchQuery = "";
-// Tickrar (t.ex. "AAPL") vars bolagsnamn matchar den senaste sökningen -
-// slås upp asynkront via /api/search (samma endpoint som ticker-
-// autocompleten) så man kan söka på "Apple" och hitta chattar länkade
-// till AAPL, inte bara chattar som råkar heta "Apple" i sitt eget namn.
-let communitySearchTickerMatches = new Set();
-let communitySearchDebounce = null;
-let communitySearchAbort = null;
-let currentRoomId = null;
-
-const communitySearchInput = document.getElementById("community-search");
-const communityRoomsListEl = document.getElementById("community-rooms-list");
-const createRoomBtn = document.getElementById("create-room-btn");
-const createRoomFormEl = document.getElementById("create-room-form");
-const newRoomNameInput = document.getElementById("new-room-name");
-const newRoomTickerInput = document.getElementById("new-room-ticker");
-const newRoomTickerSuggestionsEl = document.getElementById("new-room-ticker-suggestions");
-const saveRoomBtn = document.getElementById("save-room-btn");
-const cancelRoomBtn = document.getElementById("cancel-room-btn");
-const createRoomErrorEl = document.getElementById("create-room-error");
-
-createTickerAutocomplete(newRoomTickerInput, newRoomTickerSuggestionsEl, () => {});
-
-function formatMessageTime(timestamp) {
-    if (!timestamp) return "";
-    return new Date(timestamp * 1000).toLocaleString("sv-SE", {
-        day: "numeric",
-        month: "short",
-        hour: "2-digit",
-        minute: "2-digit",
-    });
-}
-
-async function loadCommunityRooms() {
-    try {
-        const res = await fetch("/api/community/rooms");
-        communityRooms = await res.json();
-    } catch (err) {
-        communityRooms = [];
-    }
-    renderCommunityRoomsList();
-}
-
-// Samma mönster som MAX_VISIBLE_SCALES - utan sökord visas bara de tre
-// första (General överst, sen senast aktiva) för en kort, städad
-// standardlista. Sökrutan går igenom ALLA rum utan den gränsen.
-const MAX_VISIBLE_ROOMS = 3;
-
-function renderCommunityRoomsList() {
-    communityRoomsListEl.innerHTML = "";
-    const q = communitySearchQuery.trim().toLowerCase();
-    const rooms = q
-        ? communityRooms.filter((r) =>
-            r.name.toLowerCase().includes(q) ||
-            (r.ticker && r.ticker.toLowerCase().includes(q)) ||
-            (r.ticker && communitySearchTickerMatches.has(r.ticker))
-        )
-        : communityRooms.slice(0, MAX_VISIBLE_ROOMS);
-
-    if (rooms.length === 0) {
-        const li = document.createElement("li");
-        li.className = "muted";
-        li.textContent = "Inga chattar matchade sökningen.";
-        communityRoomsListEl.appendChild(li);
-        return;
-    }
-
-    rooms.forEach((room) => {
-        const li = document.createElement("li");
-        li.className = "scale-row";
-
-        const topRow = document.createElement("div");
-        topRow.className = "scale-row-top";
-
-        const nameSpan = document.createElement("span");
-        nameSpan.className = "scale-row-name";
-        nameSpan.textContent = room.name;
-        topRow.appendChild(nameSpan);
-
-        if (room.ticker) {
-            const tickerTag = document.createElement("span");
-            tickerTag.className = "room-ticker-tag";
-            tickerTag.textContent = room.ticker;
-            topRow.appendChild(tickerTag);
-        }
-        li.appendChild(topRow);
-
-        const countSpan = document.createElement("span");
-        countSpan.className = "muted room-message-count";
-        countSpan.textContent = room.message_count > 0 ? `${room.message_count} meddelanden` : "Inga meddelanden än";
-        li.appendChild(countSpan);
-
-        li.addEventListener("click", () => openChatRoom(room.id));
-        communityRoomsListEl.appendChild(li);
-    });
-}
-
-communitySearchInput.addEventListener("input", () => {
-    communitySearchQuery = communitySearchInput.value;
-    renderCommunityRoomsList();
-
-    clearTimeout(communitySearchDebounce);
-    const query = communitySearchQuery.trim();
-    if (query.length < 2) {
-        communitySearchTickerMatches = new Set();
-        return;
-    }
-
-    communitySearchDebounce = setTimeout(async () => {
-        if (communitySearchAbort) communitySearchAbort.abort();
-        communitySearchAbort = new AbortController();
-        try {
-            const res = await fetch(`/api/search/${encodeURIComponent(query)}`, {
-                signal: communitySearchAbort.signal,
-            });
-            const matches = await res.json();
-            communitySearchTickerMatches = new Set(matches.map((m) => m.symbol));
-            renderCommunityRoomsList();
-        } catch (err) {
-            if (err.name !== "AbortError") communitySearchTickerMatches = new Set();
-        }
-    }, 250);
+loginToggleBtn.addEventListener("click", () => {
+    authMode = authMode === "login" ? "register" : "login";
+    updateAuthModeUi();
 });
 
-createRoomBtn.addEventListener("click", () => {
-    if (!requireLogin("skapa en ny chatt")) return;
-    createRoomFormEl.classList.toggle("hidden");
-    createRoomErrorEl.classList.add("hidden");
-    if (!createRoomFormEl.classList.contains("hidden")) {
-        newRoomNameInput.focus();
-    }
-});
-
-cancelRoomBtn.addEventListener("click", () => {
-    createRoomFormEl.classList.add("hidden");
-    newRoomNameInput.value = "";
-    newRoomTickerInput.value = "";
-    createRoomErrorEl.classList.add("hidden");
-});
-
-saveRoomBtn.addEventListener("click", async () => {
-    if (!requireLogin("skapa en ny chatt")) return;
-    const name = newRoomNameInput.value.trim();
-    const ticker = newRoomTickerInput.value.trim();
-    createRoomErrorEl.classList.add("hidden");
-
-    try {
-        const res = await fetch("/api/community/rooms", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ name, ticker }),
-        });
-        const data = await res.json();
-        if (!res.ok) {
-            createRoomErrorEl.textContent = data.error || "Kunde inte skapa chatten.";
-            createRoomErrorEl.classList.remove("hidden");
-            return;
-        }
-        newRoomNameInput.value = "";
-        newRoomTickerInput.value = "";
-        createRoomFormEl.classList.add("hidden");
-        await loadCommunityRooms();
-        openChatRoom(data.id);
-    } catch (err) {
-        createRoomErrorEl.textContent = "Nätverksfel: kunde inte nå servern.";
-        createRoomErrorEl.classList.remove("hidden");
-    }
-});
-
-// --- Själva chattrummet - en egen fullbred sektion, samma mönster som
-// profilsidan/skalredigeraren (ersätter #main-view tills man går tillbaka). ---
-
-const chatRoomEl = document.getElementById("chat-room");
-const chatRoomBackBtn = document.getElementById("chat-room-back");
-const chatRoomTitleEl = document.getElementById("chat-room-title");
-const chatRoomMetaEl = document.getElementById("chat-room-meta");
-const chatRoomTickerBtn = document.getElementById("chat-room-ticker-btn");
-const chatRoomMessagesEl = document.getElementById("chat-room-messages");
-const chatRoomEmptyEl = document.getElementById("chat-room-empty");
-const chatRoomForm = document.getElementById("chat-room-form");
-const chatRoomInput = document.getElementById("chat-room-input");
-const chatRoomErrorEl = document.getElementById("chat-room-error");
-
-// Ger varje användarnamn en egen, stabil färg (samma namn -> samma färg
-// varje gång, ingen lagring behövs) så man snabbt kan skilja vem som
-// skrivit vad i en chatt med flera deltagare - istället för att alla
-// namn visades i samma (tidigare: --accent, alltså läsarens egen
-// accentfärg efter förra ändringen) enda färg.
-function usernameColor(username) {
-    let hash = 0;
-    for (let i = 0; i < username.length; i++) {
-        hash = (hash << 5) - hash + username.charCodeAt(i);
-        hash |= 0;
-    }
-    const hue = Math.abs(hash) % 360;
-    return `hsl(${hue}, 65%, 65%)`;
-}
-
-function renderChatMessages(container, emptyEl, messages) {
-    container.innerHTML = "";
-    if (messages.length === 0) {
-        if (emptyEl) emptyEl.classList.remove("hidden");
-        return;
-    }
-    if (emptyEl) emptyEl.classList.add("hidden");
-
-    messages.forEach((msg) => {
-        const li = document.createElement("li");
-        li.className = "community-message";
-
-        const head = document.createElement("div");
-        head.className = "community-message-head";
-
-        const userSpan = document.createElement("span");
-        userSpan.className = "community-message-user";
-        userSpan.textContent = msg.username;
-        userSpan.style.color = usernameColor(msg.username);
-        userSpan.addEventListener("click", () => openUserProfile(msg.username));
-        head.appendChild(userSpan);
-
-        const timeSpan = document.createElement("span");
-        timeSpan.className = "community-message-time";
-        timeSpan.textContent = formatMessageTime(msg.created_at);
-        head.appendChild(timeSpan);
-
-        li.appendChild(head);
-
-        const textDiv = document.createElement("div");
-        textDiv.className = "community-message-text";
-        textDiv.textContent = msg.text;
-        li.appendChild(textDiv);
-
-        container.appendChild(li);
-    });
-
-    container.scrollTop = container.scrollHeight;
-}
-
-async function loadChatRoom(roomId) {
-    try {
-        const res = await fetch(`/api/community/rooms/${roomId}`);
-        if (!res.ok) return;
-        const room = await res.json();
-        chatRoomTitleEl.textContent = room.name;
-        chatRoomMetaEl.textContent = room.ticker ? `Länkad till ${room.ticker}` : "Öppen för alla ämnen";
-        if (room.ticker) {
-            chatRoomTickerBtn.textContent = `📈 Se analys av ${room.ticker}`;
-            chatRoomTickerBtn.dataset.ticker = room.ticker;
-            chatRoomTickerBtn.classList.remove("hidden");
-        } else {
-            chatRoomTickerBtn.classList.add("hidden");
-        }
-        renderChatMessages(chatRoomMessagesEl, chatRoomEmptyEl, room.messages);
-    } catch (err) {
-        // Chatten är en extra funktion - misslyckas hämtningen visas bara inget nytt.
-    }
-}
-
-async function openChatRoom(roomId) {
-    currentRoomId = roomId;
-    await loadChatRoom(roomId);
-    mainViewEl.classList.add("hidden");
-    scaleEditorEl.classList.add("hidden");
-    userProfileEl.classList.add("hidden");
-    chatRoomEl.classList.remove("hidden");
-    window.scrollTo(0, 0);
-    startChatRoomPolling();
-}
-
-function closeChatRoom() {
-    currentRoomId = null;
-    stopChatRoomPolling();
-    chatRoomEl.classList.add("hidden");
-    mainViewEl.classList.remove("hidden");
-}
-
-// Snabbväg från en aktielänkad chatt till samma akties analys - alltid
-// med "549L Vanliga bolag" (den vanliga/oviktade skalan), oavsett vilken
-// betygsskala man råkade ha valt innan man gick in i chatten.
-chatRoomTickerBtn.addEventListener("click", () => {
-    const ticker = chatRoomTickerBtn.dataset.ticker;
-    if (!ticker) return;
-    closeChatRoom();
-    currentScaleId = "default";
-    renderScalesList();
-    document.getElementById("ticker-input").value = ticker;
-    runAnalysis(ticker);
-});
-
-chatRoomBackBtn.addEventListener("click", closeChatRoom);
-
-chatRoomForm.addEventListener("submit", async (e) => {
+loginForm.addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (!requireLogin("skriva i chatten")) return;
-    const text = chatRoomInput.value.trim();
-    if (!text || !currentRoomId) return;
+    loginError.classList.add("hidden");
+    loginSubmitBtn.disabled = true;
 
-    chatRoomErrorEl.classList.add("hidden");
     try {
-        const res = await fetch(`/api/community/rooms/${currentRoomId}/messages`, {
+        const res = await fetch(authMode === "login" ? "/api/login" : "/api/register", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ text }),
+            body: JSON.stringify({ username: authUsernameInput.value.trim(), password: authPasswordInput.value }),
         });
         const data = await res.json();
         if (!res.ok) {
-            chatRoomErrorEl.textContent = data.error || "Kunde inte skicka meddelandet.";
-            chatRoomErrorEl.classList.remove("hidden");
+            loginError.textContent = data.error || "Något gick fel.";
+            loginError.classList.remove("hidden");
             return;
         }
-        chatRoomInput.value = "";
-        loadChatRoom(currentRoomId);
-        loadCommunityRooms();
+        authPasswordInput.value = "";
+        loginDialog.close();
+        setUser(data);
     } catch (err) {
-        chatRoomErrorEl.textContent = "Nätverksfel: kunde inte nå servern.";
-        chatRoomErrorEl.classList.remove("hidden");
+        loginError.textContent = "Kunde inte nå servern.";
+        loginError.classList.remove("hidden");
+    } finally {
+        loginSubmitBtn.disabled = false;
     }
 });
 
+logoutBtn.addEventListener("click", async () => {
+    try {
+        await fetch("/api/logout", { method: "POST" });
+    } catch (err) {
+        // Sessionen nollställs ändå lokalt nedan.
+    }
+    setUser(null);
+    showView("main-view");
+});
+
+function setUser(account) {
+    currentUser = account && account.username ? account : null;
+    applyAccentColor(currentUser ? currentUser.accent_color : null);
+
+    loginOpenBtn.classList.toggle("hidden", Boolean(currentUser));
+    accountMenuEl.classList.toggle("hidden", !currentUser);
+    accountBtn.textContent = currentUser ? currentUser.username : "";
+
+    loadScales();
+    loadRecent();
+}
+
 // ---------------------------------------------------------------------------
-// Triggers tidslinjen - en egen fullbred sektion (samma "ersätter
-// #main-view"-mönster som profilsidan/chattrummet) med en horisontell
+// Accentfärg - ersätter --accent (se style.css). Textfärgen på knappar i
+// accentfärgen väljs efter ljusheten så den alltid går att läsa.
+// ---------------------------------------------------------------------------
+
+function applyAccentColor(color) {
+    const root = document.documentElement.style;
+    if (!color) {
+        root.removeProperty("--accent");
+        root.removeProperty("--accent-contrast");
+        return;
+    }
+    const r = parseInt(color.slice(1, 3), 16);
+    const g = parseInt(color.slice(3, 5), 16);
+    const b = parseInt(color.slice(5, 7), 16);
+    const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    root.setProperty("--accent", color);
+    root.setProperty("--accent-contrast", luminance > 0.55 ? "#0b0d12" : "#ffffff");
+}
+
+// ---------------------------------------------------------------------------
+// Kontovyn
+// ---------------------------------------------------------------------------
+
+const accountColorControlsEl = $("account-color-controls");
+const feedbackChartWrapEl = $("feedback-chart-wrap");
+const feedbackChartEl = $("feedback-chart");
+const feedbackChartLegendEl = $("feedback-chart-legend");
+
+accountBtn.addEventListener("click", openAccountView);
+$("account-back").addEventListener("click", () => showView("main-view"));
+
+async function openAccountView() {
+    if (!currentUser) {
+        openLoginDialog();
+        return;
+    }
+    showView("account-view");
+    $("account-title").textContent = currentUser.username;
+    $("account-meta").textContent = "";
+    renderColorControls(currentUser.accent_color || null);
+    renderFeedbackInbox(currentUser.username === PUBLIC_SCALE_OWNER);
+
+    try {
+        const me = await (await fetch("/api/me")).json();
+        if (me.created_at) $("account-meta").textContent = `Medlem sedan ${formatAccountDate(me.created_at)}`;
+    } catch (err) {
+        // Datumet är bara information - vyn fungerar utan det.
+    }
+}
+
+async function saveAccentColor(color, errorEl) {
+    errorEl.classList.add("hidden");
+    try {
+        const res = await fetch("/api/me/color", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ color }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+            errorEl.textContent = data.error || "Kunde inte spara färgen.";
+            errorEl.classList.remove("hidden");
+            return;
+        }
+        currentUser.accent_color = data.accent_color;
+        applyAccentColor(data.accent_color);
+        renderColorControls(data.accent_color);
+    } catch (err) {
+        errorEl.textContent = "Kunde inte nå servern.";
+        errorEl.classList.remove("hidden");
+    }
+}
+
+function renderColorControls(color) {
+    accountColorControlsEl.innerHTML = "";
+
+    const colorInput = document.createElement("input");
+    colorInput.type = "color";
+    colorInput.value = color || "#f5c518";
+    colorInput.setAttribute("aria-label", "Välj accentfärg");
+
+    const errorEl = el("span", "editor-error hidden");
+
+    const saveBtn = el("button", "btn-primary", "Spara färg");
+    saveBtn.type = "button";
+    saveBtn.addEventListener("click", () => saveAccentColor(colorInput.value, errorEl));
+
+    accountColorControlsEl.append(colorInput, saveBtn);
+
+    if (color) {
+        const resetBtn = el("button", "link-btn", "Återställ standard");
+        resetBtn.type = "button";
+        resetBtn.addEventListener("click", () => saveAccentColor(null, errorEl));
+        accountColorControlsEl.appendChild(resetBtn);
+    }
+    accountColorControlsEl.appendChild(errorEl);
+}
+
+// Feedbacklådan syns bara för sajtens ägare (servern nekar ändå alla andra).
+async function renderFeedbackInbox(show) {
+    $("account-feedback-section").classList.toggle("hidden", !show);
+    if (!show) return;
+
+    const listEl = $("account-feedback-list");
+    listEl.innerHTML = "";
+    feedbackChartWrapEl.classList.add("hidden");
+    try {
+        const res = await fetch("/api/feedback");
+        if (!res.ok) return;
+        const entries = await res.json();
+
+        renderFeedbackChart(entries);
+        $("account-feedback-empty").classList.toggle("hidden", entries.length > 0);
+
+        entries.forEach((entry) => {
+            const li = el("li");
+            li.appendChild(el("span", "feedback-list-text", entry.text));
+            li.appendChild(el("span", "feedback-list-meta", `${entry.username} · ${formatAccountDate(entry.created_at)}`));
+            listEl.appendChild(li);
+        });
+    } catch (err) {
+        // Listan visas bara inte om hämtningen misslyckas.
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Feedback - öppnas från sidfoten. Man väljer först ämne och måste sedan
+// beskriva det med egna ord innan något skickas.
+// ---------------------------------------------------------------------------
+
+const FEEDBACK_QUICK_OPTIONS = [
+    "Jag hittade en bugg.",
+    "Jag har förslag på en ny funktion.",
+    "Sidan kändes långsam.",
+];
+
+// En färg per ämne - används av cirkeldiagrammet i kontovyn.
+const FEEDBACK_CATEGORY_COLORS = {
+    "Jag hittade en bugg.": "var(--red)",
+    "Jag har förslag på en ny funktion.": "var(--green)",
+    "Sidan kändes långsam.": "var(--yellow)",
+};
+
+const feedbackDialog = $("feedback-dialog");
+const feedbackQuickOptionsEl = $("feedback-quick-options");
+const feedbackExplainEl = $("feedback-explain");
+const feedbackTextEl = $("feedback-text");
+const feedbackStatusEl = $("feedback-status");
+let selectedFeedbackCategory = null;
+
+FEEDBACK_QUICK_OPTIONS.forEach((category) => {
+    const btn = el("button", "feedback-quick-btn", category);
+    btn.type = "button";
+    btn.addEventListener("click", () => {
+        selectedFeedbackCategory = category;
+        feedbackQuickOptionsEl.querySelectorAll(".feedback-quick-btn").forEach((b) => b.classList.toggle("active", b === btn));
+        $("feedback-explain-label").textContent = "Berätta mer";
+        feedbackExplainEl.classList.remove("hidden");
+        feedbackStatusEl.classList.add("hidden");
+        feedbackTextEl.focus();
+    });
+    feedbackQuickOptionsEl.appendChild(btn);
+});
+
+$("feedback-open-btn").addEventListener("click", () => {
+    feedbackStatusEl.classList.add("hidden");
+    feedbackDialog.showModal();
+});
+
+$("feedback-send-btn").addEventListener("click", async () => {
+    const explanation = feedbackTextEl.value.trim();
+    if (!explanation) {
+        showFeedbackStatus("Beskriv gärna lite mer innan du skickar.", false);
+        return;
+    }
+    if (!currentUser) {
+        // Texten ligger kvar i rutan tills man loggat in och skickar igen.
+        feedbackDialog.close();
+        requireLogin("skicka feedback");
+        return;
+    }
+
+    try {
+        const res = await fetch("/api/feedback", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text: `${selectedFeedbackCategory} ${explanation}`, category: selectedFeedbackCategory }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+            showFeedbackStatus(data.error || "Kunde inte skicka feedbacken.", false);
+            return;
+        }
+        feedbackTextEl.value = "";
+        selectedFeedbackCategory = null;
+        feedbackQuickOptionsEl.querySelectorAll(".feedback-quick-btn").forEach((b) => b.classList.remove("active"));
+        feedbackExplainEl.classList.add("hidden");
+        showFeedbackStatus("Tack! Din feedback har skickats.", true);
+    } catch (err) {
+        showFeedbackStatus("Kunde inte nå servern.", false);
+    }
+});
+
+function showFeedbackStatus(text, success) {
+    feedbackStatusEl.textContent = text;
+    feedbackStatusEl.classList.toggle("success", success);
+    feedbackStatusEl.classList.remove("hidden");
+}
+
+// Cirkeldiagram över hur många gånger varje ämnesknapp faktiskt skickats
+// in (inte bara klickats i - se selectFeedbackCategory ovan, en klickad
+// men aldrig skickad kategori räknas inte) - bara synligt i 549L:s egen
+// kontovy (renderFeedbackInbox), tänkt att visa vad som är värt att
+// lägga utvecklingstid på. Handritad SVG, ingen extern chart-bibliotek -
+// samma mönster som prislinjediagrammet ovan i filen.
+function renderFeedbackChart(entries) {
+    const counts = FEEDBACK_QUICK_OPTIONS.map((category) => ({
+        category,
+        count: entries.filter((e) => e.category === category).length,
+    }));
+    const total = counts.reduce((sum, c) => sum + c.count, 0);
+
+    feedbackChartWrapEl.classList.toggle("hidden", total === 0);
+    if (total === 0) return;
+
+    feedbackChartEl.innerHTML = "";
+    feedbackChartEl.appendChild(buildFeedbackPieSvg(counts, total));
+
+    feedbackChartLegendEl.innerHTML = "";
+    counts.forEach(({ category, count }) => {
+        const li = document.createElement("li");
+
+        const swatch = document.createElement("span");
+        swatch.className = "feedback-chart-swatch";
+        swatch.style.background = FEEDBACK_CATEGORY_COLORS[category];
+        li.appendChild(swatch);
+
+        const label = document.createElement("span");
+        label.textContent = `${category} (${count})`;
+        li.appendChild(label);
+
+        feedbackChartLegendEl.appendChild(li);
+    });
+}
+
+function buildFeedbackPieSvg(counts, total) {
+    const svgNS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(svgNS, "svg");
+    svg.setAttribute("viewBox", "0 0 200 200");
+    svg.setAttribute("width", "160");
+    svg.setAttribute("height", "160");
+
+    const cx = 100;
+    const cy = 100;
+    const r = 90;
+    let angle = -Math.PI / 2;
+
+    counts.forEach(({ category, count }) => {
+        if (count === 0) return;
+        const fraction = count / total;
+        const nextAngle = angle + fraction * Math.PI * 2;
+
+        const path = document.createElementNS(svgNS, "path");
+        if (fraction >= 0.999) {
+            // En enda kategori har alla röster - en vanlig "M ... A ... Z"-båge
+            // blir degenererad vid exakt 360 grader, rita två halvcirklar istället.
+            path.setAttribute("d", `M ${cx - r} ${cy} A ${r} ${r} 0 1 1 ${cx + r} ${cy} A ${r} ${r} 0 1 1 ${cx - r} ${cy} Z`);
+        } else {
+            const x1 = cx + r * Math.cos(angle);
+            const y1 = cy + r * Math.sin(angle);
+            const x2 = cx + r * Math.cos(nextAngle);
+            const y2 = cy + r * Math.sin(nextAngle);
+            const largeArc = fraction > 0.5 ? 1 : 0;
+            path.setAttribute("d", `M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 ${largeArc} 1 ${x2} ${y2} Z`);
+        }
+        path.style.fill = FEEDBACK_CATEGORY_COLORS[category];
+        svg.appendChild(path);
+
+        angle = nextAngle;
+    });
+
+    return svg;
+}
+
+// ---------------------------------------------------------------------------
+// Kommande kurshändelser - en helsidesvy (se showView) med en horisontell
 // tidslinje över upp till 20 handplockade, rankade potentiella triggers
 // inom de närmaste ~2 månaderna (se triggers_data.py på serversidan).
 // ---------------------------------------------------------------------------
 
 const triggersLauncherBtn = document.getElementById("triggers-launcher");
-const triggersTimelineEl = document.getElementById("triggers-timeline");
 const triggersBackBtn = document.getElementById("triggers-back");
 const triggersTimelineScrollEl = document.getElementById("triggers-timeline-scroll");
 const triggersTimelineTrackEl = document.getElementById("triggers-timeline-track");
@@ -2327,6 +1784,7 @@ async function loadTriggers() {
         const res = await fetch("/api/triggers");
         const data = await res.json();
         triggersData = data.triggers || [];
+        triggersDisclaimerEl.textContent = data.disclaimer || "";
     } catch (err) {
         triggersData = [];
     }
@@ -2336,9 +1794,7 @@ async function loadTriggers() {
 // Liten tabell i själva rutan på hemskärmen - alla bolag som finns med
 // på tidslinjen, rankade, med sin möjliga kursförändring. Ingen egen
 // klickfunktion per rad (hela rutan öppnar redan hela tidslinjen).
-// Hämtas en gång vid inloggning, oberoende av loadTriggers() ovan (som
-// bara körs när man faktiskt öppnar fullskärmsvyn) - annars skulle
-// tabellen förbli tom tills man redan öppnat tidslinjen en gång.
+// Hämtas första gången rutan öppnas (se triggersPanel längre ned).
 async function loadTriggersMiniPreview() {
     try {
         const res = await fetch("/api/triggers");
@@ -2348,6 +1804,7 @@ async function loadTriggersMiniPreview() {
         triggersData = [];
     }
     renderTriggersMiniPreview();
+    updateTriggersSummary();
 }
 
 function renderTriggersMiniPreview() {
@@ -2387,180 +1844,6 @@ function renderTriggersMiniPreview() {
 
         body.appendChild(tr);
     });
-}
-
-// ---------------------------------------------------------------------------
-// Feedback - rutan bredvid Triggers tidslinjen där alla kan skicka in
-// feedback till adminkontot (549L). Bara SKICKA-formuläret finns här; att
-// LÄSA inskickad feedback går bara i 549L:s egen profil (se
-// renderOwnFeedbackSection nedan) - servern (app.py) nekar GET /api/feedback
-// för alla andra ändå, det här är bara för att inte visa en läsvy som
-// skulle misslyckas för alla utom en.
-//
-// De tre knapparna väljer bara ÄMNE - klicket skickar inget själv (en ren
-// "bugg"-etikett utan förklaring vore inte till stor hjälp). Att klicka en
-// knapp öppnar istället skriv-rutan, förifylld med ämnet som etikett, och
-// man måste skriva en egen förklaring där innan "Skicka feedback" faktiskt
-// skickar något.
-// ---------------------------------------------------------------------------
-
-const FEEDBACK_QUICK_OPTIONS = [
-    "Jag hittade en bugg.",
-    "Jag har förslag på en ny funktion.",
-    "Sidan kändes långsam.",
-];
-
-// Samma tre ämnen som cirkeldiagrammet i 549L:s profil bryter ner
-// inskickad feedback på (se renderFeedbackChart längre ner) - en färg
-// per ämne, återanvänds i både diagrammet och dess legend.
-const FEEDBACK_CATEGORY_COLORS = {
-    "Jag hittade en bugg.": "var(--red)",
-    "Jag har förslag på en ny funktion.": "var(--green)",
-    "Sidan kändes långsam.": "var(--yellow)",
-};
-
-const feedbackQuickOptionsEl = document.getElementById("feedback-quick-options");
-const feedbackExplainEl = document.getElementById("feedback-explain");
-const feedbackExplainLabelEl = document.getElementById("feedback-explain-label");
-const feedbackTextEl = document.getElementById("feedback-text");
-const feedbackSendBtn = document.getElementById("feedback-send-btn");
-const feedbackStatusEl = document.getElementById("feedback-status");
-
-let selectedFeedbackCategory = null;
-
-FEEDBACK_QUICK_OPTIONS.forEach((category) => {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "feedback-quick-btn";
-    btn.textContent = category;
-    btn.addEventListener("click", () => selectFeedbackCategory(category, btn));
-    feedbackQuickOptionsEl.appendChild(btn);
-});
-
-function selectFeedbackCategory(category, btn) {
-    selectedFeedbackCategory = category;
-    feedbackQuickOptionsEl.querySelectorAll(".feedback-quick-btn").forEach((b) => {
-        b.classList.toggle("active", b === btn);
-    });
-    feedbackExplainLabelEl.textContent = `${category} Berätta mer:`;
-    feedbackExplainEl.classList.remove("hidden");
-    feedbackStatusEl.classList.add("hidden");
-    feedbackTextEl.value = "";
-    feedbackTextEl.focus();
-}
-
-async function sendFeedback(text, category) {
-    if (!requireLogin("skicka feedback")) return;
-
-    feedbackStatusEl.classList.remove("hidden", "feedback-success");
-    feedbackStatusEl.textContent = "";
-
-    try {
-        const res = await fetch("/api/feedback", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ text, category }),
-        });
-        const data = await res.json();
-        if (!res.ok) {
-            feedbackStatusEl.textContent = data.error || "Kunde inte skicka feedbacken.";
-            return;
-        }
-        feedbackTextEl.value = "";
-        feedbackStatusEl.textContent = "Tack för din feedback!";
-        feedbackStatusEl.classList.add("feedback-success");
-        selectedFeedbackCategory = null;
-        feedbackQuickOptionsEl.querySelectorAll(".feedback-quick-btn").forEach((b) => b.classList.remove("active"));
-        feedbackExplainEl.classList.add("hidden");
-    } catch (err) {
-        feedbackStatusEl.textContent = "Nätverksfel: kunde inte nå servern.";
-    }
-}
-
-feedbackSendBtn.addEventListener("click", () => {
-    const explanation = feedbackTextEl.value.trim();
-    if (!explanation) {
-        feedbackStatusEl.classList.remove("hidden", "feedback-success");
-        feedbackStatusEl.textContent = "Beskriv gärna lite mer innan du skickar.";
-        return;
-    }
-    const text = selectedFeedbackCategory ? `${selectedFeedbackCategory} ${explanation}` : explanation;
-    sendFeedback(text, selectedFeedbackCategory);
-});
-
-// Cirkeldiagram över hur många gånger varje ämnesknapp faktiskt skickats
-// in (inte bara klickats i - se selectFeedbackCategory ovan, en klickad
-// men aldrig skickad kategori räknas inte) - bara synligt på 549L:s egen
-// profil (renderOwnFeedbackSection), tänkt att visa vad som är värt att
-// lägga utvecklingstid på. Handritad SVG, ingen extern chart-bibliotek -
-// samma mönster som prislinjediagrammet ovan i filen.
-function renderFeedbackChart(entries) {
-    const counts = FEEDBACK_QUICK_OPTIONS.map((category) => ({
-        category,
-        count: entries.filter((e) => e.category === category).length,
-    }));
-    const total = counts.reduce((sum, c) => sum + c.count, 0);
-
-    feedbackChartWrapEl.classList.toggle("hidden", total === 0);
-    if (total === 0) return;
-
-    feedbackChartEl.innerHTML = "";
-    feedbackChartEl.appendChild(buildFeedbackPieSvg(counts, total));
-
-    feedbackChartLegendEl.innerHTML = "";
-    counts.forEach(({ category, count }) => {
-        const li = document.createElement("li");
-
-        const swatch = document.createElement("span");
-        swatch.className = "feedback-chart-swatch";
-        swatch.style.background = FEEDBACK_CATEGORY_COLORS[category];
-        li.appendChild(swatch);
-
-        const label = document.createElement("span");
-        label.textContent = `${category} (${count})`;
-        li.appendChild(label);
-
-        feedbackChartLegendEl.appendChild(li);
-    });
-}
-
-function buildFeedbackPieSvg(counts, total) {
-    const svgNS = "http://www.w3.org/2000/svg";
-    const svg = document.createElementNS(svgNS, "svg");
-    svg.setAttribute("viewBox", "0 0 200 200");
-    svg.setAttribute("width", "160");
-    svg.setAttribute("height", "160");
-
-    const cx = 100;
-    const cy = 100;
-    const r = 90;
-    let angle = -Math.PI / 2;
-
-    counts.forEach(({ category, count }) => {
-        if (count === 0) return;
-        const fraction = count / total;
-        const nextAngle = angle + fraction * Math.PI * 2;
-
-        const path = document.createElementNS(svgNS, "path");
-        if (fraction >= 0.999) {
-            // En enda kategori har alla röster - en vanlig "M ... A ... Z"-båge
-            // blir degenererad vid exakt 360 grader, rita två halvcirklar istället.
-            path.setAttribute("d", `M ${cx - r} ${cy} A ${r} ${r} 0 1 1 ${cx + r} ${cy} A ${r} ${r} 0 1 1 ${cx - r} ${cy} Z`);
-        } else {
-            const x1 = cx + r * Math.cos(angle);
-            const y1 = cy + r * Math.sin(angle);
-            const x2 = cx + r * Math.cos(nextAngle);
-            const y2 = cy + r * Math.sin(nextAngle);
-            const largeArc = fraction > 0.5 ? 1 : 0;
-            path.setAttribute("d", `M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 ${largeArc} 1 ${x2} ${y2} Z`);
-        }
-        path.style.fill = FEEDBACK_CATEGORY_COLORS[category];
-        svg.appendChild(path);
-
-        angle = nextAngle;
-    });
-
-    return svg;
 }
 
 // Baslinjen ligger mitt i rutan - hälften av händelserna (växlande i
@@ -2792,18 +2075,12 @@ document.addEventListener("keydown", (e) => {
 });
 
 function openTriggersTimeline() {
-    mainViewEl.classList.add("hidden");
-    scaleEditorEl.classList.add("hidden");
-    userProfileEl.classList.add("hidden");
-    chatRoomEl.classList.add("hidden");
-    triggersTimelineEl.classList.remove("hidden");
-    window.scrollTo(0, 0);
+    showView("triggers-timeline");
     loadTriggers();
 }
 
 function closeTriggersTimeline() {
-    triggersTimelineEl.classList.add("hidden");
-    mainViewEl.classList.remove("hidden");
+    showView("main-view");
 }
 
 triggersLauncherBtn.addEventListener("click", openTriggersTimeline);
@@ -2818,248 +2095,47 @@ triggersCountTabs.forEach((tab) => {
     });
 });
 
-// --- Chattlänk i analysvyn - visas om en chatt är länkad till den
-// analyserade aktien. ---
 
-const resultChatLinkEl = document.getElementById("result-chat-link");
-const resultChatTickerLabelEl = document.getElementById("result-chat-ticker-label");
-const resultChatRoomsEl = document.getElementById("result-chat-rooms");
-let resultChatRequestId = 0;
+// ---------------------------------------------------------------------------
+// Kommande kurshändelser - hämtas först när rutan öppnas, så startsidan
+// bara gör de anrop som behövs för att visa sig.
+// ---------------------------------------------------------------------------
 
-// Bygger en egen liten "chattkort"-sektion per rum länkat till aktien -
-// namn, en förhandsvisning av de senaste meddelandena och en egen
-// "Öppna chatt"-knapp, så flera chattar om samma aktie kan visas sida
-// vid sida istället för att bara den första hittade chatten syntes.
-function buildResultChatRoom(room) {
-    const wrap = document.createElement("div");
-    wrap.className = "result-chat-room";
+const triggersPanel = $("triggers-panel");
+const triggersDisclaimerEl = $("triggers-disclaimer");
+let triggersPreviewLoaded = false;
 
-    const name = document.createElement("p");
-    name.className = "result-chat-room-name";
-    name.textContent = room.name;
-    wrap.appendChild(name);
-
-    const preview = document.createElement("ul");
-    preview.className = "result-chat-preview";
-    renderChatMessages(preview, null, room.messages.slice(-3));
-    if (room.messages.length === 0) {
-        const li = document.createElement("li");
-        li.className = "muted";
-        li.textContent = "Inga meddelanden än — bli först med att skriva något!";
-        preview.appendChild(li);
-    }
-    wrap.appendChild(preview);
-
-    const openBtn = document.createElement("button");
-    openBtn.type = "button";
-    openBtn.textContent = "Öppna chatt";
-    openBtn.addEventListener("click", () => openChatRoom(room.id));
-    wrap.appendChild(openBtn);
-
-    return wrap;
-}
-
-async function checkResultChat(ticker) {
-    const requestId = ++resultChatRequestId;
-    resultChatLinkEl.classList.add("hidden");
-    resultChatRoomsEl.innerHTML = "";
-    if (!ticker) return;
-
-    try {
-        const res = await fetch(`/api/community/rooms?ticker=${encodeURIComponent(ticker)}`);
-        const rooms = await res.json();
-        if (requestId !== resultChatRequestId) return;
-        if (!rooms.length) return;
-
-        const fullRooms = await Promise.all(
-            rooms.map((room) => fetch(`/api/community/rooms/${room.id}`).then((r) => r.json()))
-        );
-        if (requestId !== resultChatRequestId) return;
-
-        resultChatTickerLabelEl.textContent = ticker;
-        resultChatRoomsEl.innerHTML = "";
-        fullRooms.forEach((room) => resultChatRoomsEl.appendChild(buildResultChatRoom(room)));
-
-        resultChatLinkEl.classList.remove("hidden");
-    } catch (err) {
-        // Chattlänken är en extra funktion - misslyckas den visas den bara inte.
-    }
-}
-
-let communityPollTimer = null;
-
-function startCommunityPolling() {
-    stopCommunityPolling();
-    communityPollTimer = setInterval(() => {
-        loadCommunityRooms();
-        if (currentRoomId) loadChatRoom(currentRoomId);
-    }, 8000);
-}
-
-function stopCommunityPolling() {
-    if (communityPollTimer) {
-        clearInterval(communityPollTimer);
-        communityPollTimer = null;
-    }
-    stopChatRoomPolling();
-}
-
-let chatRoomPollTimer = null;
-
-function startChatRoomPolling() {
-    stopChatRoomPolling();
-    chatRoomPollTimer = setInterval(() => {
-        if (currentRoomId) loadChatRoom(currentRoomId);
-    }, 5000);
-}
-
-function stopChatRoomPolling() {
-    if (chatRoomPollTimer) {
-        clearInterval(chatRoomPollTimer);
-        chatRoomPollTimer = null;
-    }
-}
-
-function showLoggedOut() {
-    isGuest = false;
-    currentUsername = null;
-    currentAvatar = null;
-    currentAccentColor = null;
-    currentIsAdmin = false;
-    logoutBtn.textContent = "Logga ut";
-    appContentEl.classList.add("hidden");
-    accountBarEl.classList.add("hidden");
-    loginGateEl.classList.remove("hidden");
-    applyAccentColor(null);
-    stopCommunityPolling();
-}
-
-function showLoggedIn(account) {
-    isGuest = false;
-    currentUsername = account.username;
-    currentAvatar = account.avatar || null;
-    currentAccentColor = account.accent_color || null;
-    currentIsAdmin = Boolean(account.is_admin);
-    applyAccentColor(currentAccentColor);
-
-    loginGateEl.classList.add("hidden");
-    loginGateGuestNoticeEl.classList.add("hidden");
-    logoutBtn.textContent = "Logga ut";
-    accountUsernameEl.textContent = account.username;
-    renderAccountAvatar();
-    accountBarEl.classList.remove("hidden");
-    appContentEl.classList.remove("hidden");
-
-    if (!appInitialized) {
-        appInitialized = true;
-        loadTop10();
-        loadUsers();
-        loadScales();
-        loadCommunityRooms();
+triggersPanel.addEventListener("toggle", () => {
+    if (triggersPanel.open && !triggersPreviewLoaded) {
+        triggersPreviewLoaded = true;
         loadTriggersMiniPreview();
     }
-    startCommunityPolling();
+});
+
+function updateTriggersSummary() {
+    $("triggers-summary").textContent = triggersData.length > 0
+        ? `${triggersData.length} bolag · nästa 60 dagarna`
+        : "Inga just nu";
 }
 
-// Samma app-vy som showLoggedIn, men utan konto - allt som kräver
-// inloggning gated bakom requireLogin() istället för att bara döljas,
-// eftersom en gäst annars inte skulle förstå VARFÖR t.ex. "+ Skapa egen
-// betygsskala" inte gör något.
-function showGuestMode() {
-    isGuest = true;
-    currentUsername = null;
-    currentAvatar = null;
-    currentAccentColor = null;
-    currentIsAdmin = false;
-    applyAccentColor(null);
+// ---------------------------------------------------------------------------
+// Start
+// ---------------------------------------------------------------------------
 
-    loginGateEl.classList.add("hidden");
-    loginGateGuestNoticeEl.classList.add("hidden");
-    accountUsernameEl.textContent = "Gäst";
-    renderAccountAvatar();
-    logoutBtn.textContent = "Logga in";
-    accountBarEl.classList.remove("hidden");
-    appContentEl.classList.remove("hidden");
+(async function init() {
+    renderScales();
+    renderRecent(readStorage(RECENT_STORAGE_KEY, []));
 
-    if (!appInitialized) {
-        appInitialized = true;
-        loadTop10();
-        loadUsers();
-        loadScales();
-        loadCommunityRooms();
-        loadTriggersMiniPreview();
+    const sharedTicker = new URLSearchParams(window.location.search).get("aktie");
+    if (sharedTicker) {
+        input.value = sharedTicker;
+        runAnalysis(sharedTicker);
     }
-    startCommunityPolling();
-}
 
-loginToggleBtn.addEventListener("click", () => {
-    authMode = authMode === "login" ? "register" : "login";
-    loginGateTitle.textContent = authMode === "login" ? "Logga in" : "Skapa konto";
-    loginSubmitBtn.textContent = authMode === "login" ? "Logga in" : "Skapa konto";
-    loginToggleBtn.textContent = authMode === "login" ? "Skapa konto istället" : "Logga in istället";
-    loginError.classList.add("hidden");
-});
-
-loginForm.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    loginError.classList.add("hidden");
-    loginSubmitBtn.disabled = true;
-
-    const username = authUsernameInput.value.trim();
-    const password = authPasswordInput.value;
-    const endpoint = authMode === "login" ? "/api/login" : "/api/register";
-
-    try {
-        const res = await fetch(endpoint, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ username, password }),
-        });
-        const data = await res.json();
-        if (!res.ok) {
-            loginError.textContent = data.error || "Något gick fel.";
-            loginError.classList.remove("hidden");
-            return;
-        }
-        authPasswordInput.value = "";
-        showLoggedIn(data);
-    } catch (err) {
-        loginError.textContent = "Nätverksfel: kunde inte nå servern.";
-        loginError.classList.remove("hidden");
-    } finally {
-        loginSubmitBtn.disabled = false;
-    }
-});
-
-logoutBtn.addEventListener("click", async () => {
-    // Samma knapp återanvänds för gäster, bara med annan text ("Logga
-    // in") satt av showGuestMode() - då finns ingen session att logga ut
-    // från, så hoppa direkt till inloggningsvyn istället för att anropa
-    // /api/logout i onödan.
-    if (isGuest) {
-        showLoggedOut();
-        return;
-    }
-    try {
-        await fetch("/api/logout", { method: "POST" });
-    } catch (err) {
-        // Även om anropet misslyckas nätverksmässigt - visa inloggningsvyn ändå.
-    }
-    showLoggedOut();
-});
-
-guestModeBtn.addEventListener("click", showGuestMode);
-
-(async function checkLoginOnLoad() {
     try {
         const res = await fetch("/api/me");
-        const data = await res.json();
-        if (data.username) {
-            showLoggedIn(data);
-        } else {
-            showLoggedOut();
-        }
+        setUser(await res.json());
     } catch (err) {
-        showLoggedOut();
+        setUser(null);
     }
 })();

@@ -213,7 +213,10 @@ def search_by_industry(query: str, industry: str, limit: int = 8) -> list:
     return matches[:limit]
 
 
-@ttl_cache(60)
+# Nyckeltal (P/E, marginaler, skuld...) ändras inte minut för minut - fem
+# minuter gör att samma bolag analyserat igen (t.ex. med en annan
+# betygsskala) svarar direkt istället för att gå hela vägen till Yahoo.
+@ttl_cache(300)
 def get_info(ticker: str) -> dict:
     """Hämtar nyckeltal för en ticker som en platt dict, t.ex.
     {"trailingPE": 35.4, "returnOnEquity": 1.48, "longName": "Apple Inc.", ...}
@@ -263,7 +266,7 @@ def get_info(ticker: str) -> dict:
     return flat
 
 
-@ttl_cache(60, is_success=lambda r: bool(r.get("points")))
+@ttl_cache(300, is_success=lambda r: bool(r.get("points")))
 def get_chart_data(ticker: str, period: str = "1y") -> dict:
     """Hämtar historisk kursdata för en ticker. `period` är en av nycklarna
     i CHART_RANGES ("1d", "1w", "1y", "5y", "10y"). Returnerar

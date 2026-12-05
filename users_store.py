@@ -1,8 +1,7 @@
 """
 Minimalt användarkonto-system - bara användarnamn + lösenord, ingen
-e-post/verifiering. Enda syftet är att kunna knyta ett stjärnbetyg på en
-betygsskala till en person, så samma person inte kan rösta om och om
-igen (se ratings_store.py).
+e-post/verifiering. Används för att knyta egna betygsskalor och en egen
+accentfärg till en person.
 
 Lösenord lagras ALDRIG i klartext - bara en saltad hash via Werkzeug
 (som redan följer med Flask, inget nytt beroende).
@@ -28,15 +27,6 @@ _REDIS_KEY = "aktiebetyg:users"
 
 _ADMIN_USERNAME = "549L"
 _ADMIN_PASSWORD = "1"
-
-# Profilbilder lagras som en data-URL direkt på kontot (samma Redis-post) -
-# ingen separat filuppladdning/blob-lagring behövs. Bilden skalas ned och
-# komprimeras till JPEG i webbläsaren innan den skickas hit, så gränsen
-# nedan bara skyddar mot en orimligt stor eller manipulerad begäran.
-_MAX_AVATAR_LENGTH = 300_000
-_ALLOWED_AVATAR_PREFIXES = ("data:image/jpeg;base64,", "data:image/png;base64,", "data:image/webp;base64,")
-
-_MAX_BIO_LENGTH = 500
 
 # Egen accentfärg (ersätter appens gula standardfärg på knappar, ramar,
 # highlights m.m. genom hela sidan, se --accent i style.css) - bara hex
@@ -69,7 +59,7 @@ def _ensure_admin_seeded():
     """Läser in alla konton och säkerställer att admin-kontot finns.
     Returnerar den inlästa dicten så anroparna nedan kan återanvända den
     direkt istället för att läsa in en gång till - annars gjorde varje
-    anrop till create_user/verify_login/get_user/list_users två
+    anrop till create_user/verify_login/get_user två
     Redis-/fil-läsningar (en här, en till i anroparen) där en räcker."""
     users = _load()
     if _ADMIN_USERNAME not in users:
@@ -116,7 +106,6 @@ def verify_login(username, password):
     return {
         "username": username,
         "is_admin": account.get("is_admin", False),
-        "avatar": account.get("avatar"),
         "accent_color": account.get("accent_color"),
     }
 
@@ -129,63 +118,8 @@ def get_user(username):
         "username": username,
         "is_admin": account.get("is_admin", False),
         "created_at": account.get("created_at"),
-        "avatar": account.get("avatar"),
-        "bio": account.get("bio", ""),
         "accent_color": account.get("accent_color"),
     }
-
-
-def list_users():
-    """Alla konton (utan lösenordshash) - underlag för användarsökningen."""
-    users = _ensure_admin_seeded()
-    return [
-        {
-            "username": name,
-            "is_admin": account.get("is_admin", False),
-            "created_at": account.get("created_at"),
-            "avatar": account.get("avatar"),
-        }
-        for name, account in users.items()
-    ]
-
-
-def set_avatar(username, data_url):
-    """Sätter `username`s profilbild till `data_url` (en data:image/...
-    base64-URL, redan nedskalad/komprimerad av klienten). Kastar ValueError
-    (svensk text) om värdet inte ser ut som en bild eller är för stort."""
-    if not isinstance(data_url, str) or not data_url.startswith(_ALLOWED_AVATAR_PREFIXES):
-        raise ValueError("Profilbilden måste vara en PNG-, JPEG- eller WEBP-bild.")
-    if len(data_url) > _MAX_AVATAR_LENGTH:
-        raise ValueError("Profilbilden är för stor - välj en mindre bild.")
-
-    users = _load()
-    if username not in users:
-        raise ValueError("Användaren hittades inte.")
-    users[username]["avatar"] = data_url
-    _save(users)
-    return data_url
-
-
-def remove_avatar(username):
-    users = _load()
-    if username in users:
-        users[username]["avatar"] = None
-        _save(users)
-
-
-def set_bio(username, bio):
-    """Sätter `username`s biografi (fri text). Tom sträng tar bort den.
-    Kastar ValueError (svensk text) om den är för lång."""
-    bio = (bio or "").strip()
-    if len(bio) > _MAX_BIO_LENGTH:
-        raise ValueError(f"Biografin får vara högst {_MAX_BIO_LENGTH} tecken.")
-
-    users = _load()
-    if username not in users:
-        raise ValueError("Användaren hittades inte.")
-    users[username]["bio"] = bio
-    _save(users)
-    return bio
 
 
 def set_accent_color(username, color):
