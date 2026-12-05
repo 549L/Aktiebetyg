@@ -172,6 +172,25 @@ def _format_ideal(metric):
 
 
 def _evaluate_scoring_metric(metric, info, computed):
+    # Förlustbolag har inget P/E hos Yahoo (och ofta ett missvisande
+    # positivt framåtriktat P/E) - utan den här regeln skulle de helt slippa
+    # undan värderingskravet. En förlust ger istället 0 poäng.
+    trailing_eps = info.get("trailingEps")
+    if metric.get("loss_scores_zero") and trailing_eps is not None and trailing_eps <= 0:
+        return {
+            "key": metric["key"],
+            "label": metric["label"],
+            "value": None,
+            "display_value": "Förlust",
+            "score": 0.0,
+            "weight": metric["weight"],
+            "verdict": -1.0,
+            "positive_text": metric["positive_text"],
+            "negative_text": "Bolaget går med förlust, så det saknar ett meningsfullt P/E-tal.",
+            "ideal": metric.get("ideal"),
+            "ideal_display": _format_ideal(metric),
+        }
+
     value = _get_value(info, metric, computed)
     if value is None:
         return None

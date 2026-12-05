@@ -86,8 +86,9 @@ def _build_entry(metric):
         "default_tolerance": _derive_tolerance(metric),
         "default_weight": metric["weight"],
     }
-    if metric.get("fallback_source"):
-        entry["fallback_source"] = metric["fallback_source"]
+    for flag in ("fallback_source", "treat_missing_as_zero", "loss_scores_zero"):
+        if metric.get(flag):
+            entry[flag] = metric[flag]
     overrides = _CATALOG_OVERRIDES.get(metric["key"])
     if overrides:
         entry.update(overrides)
@@ -112,6 +113,10 @@ METRIC_CATALOG = _build_catalog()
 def _build_builtin_profile_rows():
     rows = {}
     for profile_key, profile in PROFILES.items():
+        # Branschspecifika undantag (t.ex. Telekom inom Kommunikation) är
+        # inte egna flikar i skalredigeraren - där finns bara sektorerna.
+        if profile_key.startswith("industry:"):
+            continue
         rows[profile_key] = {
             "label": profile["label"],
             "metrics": [

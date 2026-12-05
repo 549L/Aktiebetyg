@@ -228,6 +228,9 @@ _DIVIDEND_YIELD_SCORING_HIGH = {
     "floor": 0.0,
     "weight": 0.25,
     "format": "{:.1%}",
+    # Yahoo utelämnar fältet helt för bolag som inte delar ut - utan detta
+    # skulle de helt slippa undan utdelningskravet istället för att få 0%.
+    "treat_missing_as_zero": True,
     "positive_text": "Direktavkastningen på {value} är stark för branschen och ger en fin bonus utöver kursutvecklingen.",
     "negative_text": "Direktavkastningen på {value} är låg för branschen.",
 }
@@ -517,6 +520,9 @@ _UTILITIES_SCORING = [
         "scale": 10,
         "weight": 0.21,
         "format": "{:.1f}",
+        # Förlustbolag saknar P/E hos Yahoo - utan detta skulle de slippa
+        # undan värderingskravet helt. Ger istället 0 poäng (se scoring.py).
+        "loss_scores_zero": True,
         "positive_text": "P/E-talet på {value} ligger nära ett normalt värde för branschen (runt {ideal}).",
         "negative_text": "P/E-talet på {value} avviker från vad som är normalt för branschen (runt {ideal}).",
     },
@@ -642,12 +648,15 @@ _SAAS_SCORING = [
         "label": "Bruttomarginal",
         "source": "grossMargins",
         "type": "higher_better",
-        "ideal": 0.75,
-        "floor": 0.30,
+        # Sektorn rymmer både mjukvara (~75%) och hårdvara/halvledare
+        # (~45-60%) - 60% är fullpoäng så att lönsam hårdvara inte straffas
+        # som om den vore ett svagt mjukvarubolag.
+        "ideal": 0.60,
+        "floor": 0.20,
         "weight": 0.18,
         "format": "{:.1%}",
-        "positive_text": "Bruttomarginalen på {value} är stark, typiskt för ett skalbart mjukvarubolag.",
-        "negative_text": "Bruttomarginalen på {value} är låg för ett mjukvarubolag.",
+        "positive_text": "Bruttomarginalen på {value} är stark, typiskt för ett skalbart teknikbolag.",
+        "negative_text": "Bruttomarginalen på {value} är låg för ett teknikbolag.",
     },
     {
         "key": "rule_of_40",
@@ -801,6 +810,31 @@ _RETAIL_INSIGHT = [_PROFIT_MARGIN_INSIGHT, _DEFAULT_INSIGHT[2], _TARGET_UPSIDE_I
 
 
 # ---------------------------------------------------------------------------
+# DAGLIGVAROR / KONSUMENTSTABIL (sector: Consumer Defensive) - livsmedel,
+# drycker, hushållsprodukter. Mogna bolag med låg men stabil tillväxt (3-6%
+# om året är normalt), så skalan belönar marginaler, kapitaleffektivitet och
+# utdelning snarare än snabb försäljningstillväxt som handelsskalan ovan.
+# ---------------------------------------------------------------------------
+_STAPLES_SCORING = [
+    dict(_RETAIL_SCORING[1], ideal=0.40, floor=0.10, weight=0.17,
+         positive_text="Bruttomarginalen på {value} är stark och tyder på prissättningsmakt/starka varumärken.",
+         negative_text="Bruttomarginalen på {value} är svag för en dagligvaruverksamhet."),
+    dict(_RETAIL_SCORING[2], ideal=0.15, floor=0.0, weight=0.17,
+         negative_text="Rörelsemarginalen på {value} är tunn för en dagligvaruverksamhet."),
+    dict(_DEFAULT_SCORING[2], ideal=0.20, floor=0.0, weight=0.16),
+    dict(_RETAIL_SCORING[0], label="Omsättningstillväxt (YoY)", ideal=0.06, floor=-0.05, weight=0.14,
+         positive_text="Omsättningen växer med {value}, stabilt för en mogen dagligvaruverksamhet.",
+         negative_text="Omsättningen krymper ({value}), ovanligt för en stabil dagligvaruverksamhet."),
+    dict(_DIVIDEND_YIELD_SCORING_HIGH, ideal=0.03, weight=0.10),
+    dict(_DEFAULT_SCORING[3], ideal=80, ceiling=250, weight=0.08),
+    dict(_FEAR_GREED_METRIC, weight=0.08),
+    _MA200_METRIC,
+]
+
+_STAPLES_INSIGHT = [_PROFIT_MARGIN_INSIGHT, _DEFAULT_INSIGHT[1], _TARGET_UPSIDE_INSIGHT]
+
+
+# ---------------------------------------------------------------------------
 # HÄLSOVÅRD (sector: Healthcare) - spänner från pre-vinst bioteknik (där
 # kassan är allt som räknas) till etablerade lönsamma läkemedelsbolag, så
 # skalan är byggd för att fungera rimligt åt båda hållen: P/S fungerar som
@@ -935,7 +969,8 @@ _TELECOM_INSIGHT = [_PROFIT_MARGIN_INSIGHT, _DEFAULT_INSIGHT[1], _TARGET_UPSIDE_
 METRIC_STYLE = {
     "revenue_growth": "growth",
     "rule_of_40": "growth",
-    "price_to_sales": "growth",
+    # P/S är ett värderingsmått (lågt = bättre) - taggat "growth" skulle det
+    # paradoxalt nog sänka tillväxtbolag (som har högt P/S) i tillväxtvyn.
     "debt_to_equity": "stability",
     "operating_margin": "stability",
     "profit_margin": "stability",
@@ -952,13 +987,11 @@ METRIC_STYLE = {
 }
 
 
-# Profilerna matchas bara på SEKTOR (Yahoos 11 huvudsektorer) - inte på de
-# finare "industry"-nivåerna som tidigare (t.ex. Bank vs Investmentbolag,
-# Biotech vs Pharma, SaaS-specifika mjukvarubranscher). Varje sektor har en
-# egen skala; bolag utan matchande sektor hamnar i "Övrigt" (standard-
-# skalan). Vill du gå tillbaka till finare branschindelning: lägg till
-# "industry:<Yahoo-bransch>"-nycklar igen (de testas före sektor-nycklarna
-# i scoring.py:s _select_profile).
+# Profilerna matchas främst på SEKTOR (Yahoos 11 huvudsektorer). Ett fåtal
+# "industry:<Yahoo-bransch>"-undantag finns där en sektor rymmer bolag som
+# fungerar helt olika (telekom vs internetbolag, banker vs betalbolag) - de
+# testas före sektor-nycklarna i scoring.py:s _select_profile. Bolag utan
+# matchande sektor hamnar i "Övrigt" (standardskalan).
 PROFILES = {
     "default": {
         "label": "Övrigt",
@@ -980,6 +1013,19 @@ PROFILES = {
         "scoring": _BANK_SCORING,
         "insight": _BANK_INSIGHT,
     },
+    # Betalbolag och börser (Visa, Mastercard, Nasdaq...) är kapitallätta
+    # kvalitetsbolag, inte banker - bankskalans P/B nära 1 skulle ge dem
+    # nära 0 poäng på sitt tyngsta nyckeltal. Bedöms med standardskalan.
+    "industry:Credit Services": {
+        "label": "Finanstjänster",
+        "scoring": _DEFAULT_SCORING,
+        "insight": _DEFAULT_INSIGHT,
+    },
+    "industry:Financial Data & Stock Exchanges": {
+        "label": "Finanstjänster",
+        "scoring": _DEFAULT_SCORING,
+        "insight": _DEFAULT_INSIGHT,
+    },
     "sector:Basic Materials": {
         "label": "Råvaror",
         "scoring": _COMMODITY_SCORING,
@@ -995,15 +1041,23 @@ PROFILES = {
         "scoring": _REAL_ESTATE_SCORING,
         "insight": _REAL_ESTATE_INSIGHT,
     },
+    # Sektorn rymmer både telekomoperatörer och internet-/mediebolag
+    # (Alphabet, Meta, Netflix, Spotify). Telekomskalan (EV/EBITDA ~7, hög
+    # utdelning) passar bara operatörerna - övriga bedöms med standardskalan.
     "sector:Communication Services": {
         "label": "Kommunikation",
+        "scoring": _DEFAULT_SCORING,
+        "insight": _DEFAULT_INSIGHT,
+    },
+    "industry:Telecom Services": {
+        "label": "Telekom",
         "scoring": _TELECOM_SCORING,
         "insight": _TELECOM_INSIGHT,
     },
     "sector:Consumer Defensive": {
         "label": "Konsumentstabil",
-        "scoring": _RETAIL_SCORING,
-        "insight": _RETAIL_INSIGHT,
+        "scoring": _STAPLES_SCORING,
+        "insight": _STAPLES_INSIGHT,
     },
     "sector:Healthcare": {
         "label": "Hälsovård",

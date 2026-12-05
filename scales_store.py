@@ -181,8 +181,9 @@ def _hydrate_metric(row):
         "positive_text": catalog_entry["positive_text"],
         "negative_text": catalog_entry["negative_text"],
     }
-    if catalog_entry.get("fallback_source"):
-        metric["fallback_source"] = catalog_entry["fallback_source"]
+    for flag in ("fallback_source", "treat_missing_as_zero", "loss_scores_zero"):
+        if catalog_entry.get(flag):
+            metric[flag] = catalog_entry[flag]
 
     if metric["type"] == "target":
         metric["scale"] = tolerance

@@ -640,8 +640,8 @@ function drawChart(data, period) {
 
 const BUILTIN_SCALES = [
     { id: "default", name: "Standard", description: "Branschanpassade nyckeltal med neutral viktning." },
-    { id: "growth", name: "Tillväxt", description: "Väger upp tillväxt och lönsamhetsutveckling." },
-    { id: "stability", name: "Stabila bolag", description: "Väger upp balansräkning, kassaflöde och utdelning." },
+    { id: "growth", name: "Tillväxt", description: "Väger upp omsättningstillväxt – passar bolag som växer snabbt." },
+    { id: "stability", name: "Stabila bolag", description: "Väger upp lönsamhet, låg skuld, kassaflöde och utdelning." },
 ];
 
 const PUBLIC_SCALE_OWNER = "549L";
