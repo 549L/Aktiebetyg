@@ -321,6 +321,66 @@ def _upcoming_events(info: dict) -> list:
     return future
 
 
+# Avkastningskrav och evig tillväxt i den förenklade Buffett-kalkylen, och
+# taket för hur snabb vinsttillväxt som får antas de första tio åren.
+_DCF_DISCOUNT = 0.10
+_DCF_TERMINAL_GROWTH = 0.03
+_DCF_MAX_GROWTH = 0.15
+_DCF_YEARS = 10
+
+
+def _valuation(info: dict) -> dict:
+    """Två klassiska uppskattningar av vad aktien är värd per aktie.
+
+    Allt räknas ut från kursen och P/E respektive P/B - inte från Yahoos
+    vinst/eget kapital per aktie direkt - eftersom de ibland anges i
+    bolagets rapportvaluta istället för handelsvalutan (t.ex. ett bolag som
+    rapporterar i USD men handlas i SEK). Kvoterna är valutaneutrala, så
+    värdet hamnar alltid i samma valuta som kursen."""
+    price = info.get("currentPrice") or info.get("regularMarketPrice")
+    pe = info.get("trailingPE")
+    pb = info.get("priceToBook")
+    eps_sign = info.get("trailingEps")
+    loss = eps_sign is not None and eps_sign <= 0
+
+    def result(value, note=None):
+        if value is None or not price:
+            return {"value": None, "note": note}
+        return {"value": round(value, 2), "upside": round((value - price) / price, 4), "note": note}
+
+    # Graham-talet: sqrt(22,5 × vinst/aktie × eget kapital/aktie). 22,5 =
+    # Grahams tak på P/E 15 × P/B 1,5 - det högsta pris en defensiv
+    # investerare bör betala. Med EPS = kurs/PE och BVPS = kurs/PB blir det
+    # kurs × sqrt(22,5 / (PE × PB)).
+    if loss:
+        graham = result(None, "Bolaget går med förlust – Graham-talet kräver vinst.")
+    elif not pe or pe <= 0 or not pb or pb <= 0:
+        graham = result(None, "Saknar P/E eller P/B för att räkna ut Graham-talet.")
+    else:
+        graham = result(price * math.sqrt(22.5 / (pe * pb)))
+
+    # Förenklad Buffett-kalkyl: nuvärdet av tio års vinster som växer i
+    # takt med omsättningen (högst 15 %/år, aldrig negativt), plus ett
+    # restvärde med 3 % evig tillväxt, diskonterat med 10 % avkastningskrav.
+    if loss:
+        buffett = result(None, "Bolaget går med förlust – kalkylen kräver vinst.")
+    elif not pe or pe <= 0:
+        buffett = result(None, "Saknar P/E för att räkna ut värdet.")
+    else:
+        eps = price / pe
+        growth = min(max(info.get("revenueGrowth") or 0.0, 0.0), _DCF_MAX_GROWTH)
+        value = 0.0
+        earnings = eps
+        for year in range(1, _DCF_YEARS + 1):
+            earnings *= 1 + growth
+            value += earnings / (1 + _DCF_DISCOUNT) ** year
+        terminal = earnings * (1 + _DCF_TERMINAL_GROWTH) / (_DCF_DISCOUNT - _DCF_TERMINAL_GROWTH)
+        value += terminal / (1 + _DCF_DISCOUNT) ** _DCF_YEARS
+        buffett = result(value, f"Antar {growth * 100:.0f} % vinsttillväxt per år i tio år.")
+
+    return {"graham": graham, "buffett": buffett}
+
+
 def analyze_ticker(ticker: str, view_style: str = None, custom_scale_profiles: dict = None):
     ticker = ticker.strip().upper()
     resolved_ticker = ticker
@@ -434,6 +494,7 @@ def analyze_ticker(ticker: str, view_style: str = None, custom_scale_profiles: d
         "chart": chart,
         "next_report_date": next_report_date,
         "upcoming_events": upcoming_events[:3],
+        "valuation": _valuation(info),
         "score": round(overall_score) if overall_score is not None else None,
         "metrics": [
             {

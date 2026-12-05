@@ -13,9 +13,9 @@ function el(tag, className, text) {
     return node;
 }
 
-// Huvudvyn och de tre helsidesvyerna (skalredigeraren, kontot, tidslinjen)
+// Huvudvyn och helsidesvyerna (skalredigeraren, kontot, tidslinjen, metoden)
 // visas en i taget.
-const VIEWS = ["main-view", "scale-editor", "account-view", "triggers-timeline"];
+const VIEWS = ["main-view", "scale-editor", "account-view", "triggers-timeline", "method-view"];
 
 function showView(id) {
     VIEWS.forEach((viewId) => $(viewId).classList.toggle("hidden", viewId !== id));
@@ -255,6 +255,7 @@ function renderResult(data) {
     renderSignalList($("positives-list"), data.positives, "Inga tydliga styrkor i tillgänglig data.");
     renderSignalList($("negatives-list"), data.negatives, "Inga tydliga svagheter i tillgänglig data.");
     renderUpcomingEvents(data.upcoming_events || []);
+    renderValuation(data.valuation || {}, data.currency || "");
     renderMetricsTable(data.metrics || []);
 
     resultEl.classList.remove("hidden");
@@ -355,7 +356,7 @@ function renderSignalList(listEl, items, emptyText) {
         listEl.appendChild(el("li", "signal-empty", emptyText));
         return;
     }
-    items.forEach((text) => listEl.appendChild(el("li", null, text)));
+    items.forEach((text) => listEl.appendChild(el("li", null, formatNumberSv(text))));
 }
 
 function renderUpcomingEvents(events) {
@@ -380,13 +381,59 @@ function renderMetricsTable(metrics) {
         const cls = scoreClass(m.score);
         const tr = el("tr");
         tr.appendChild(el("td", "metric-label", m.label));
-        tr.appendChild(el("td", `metric-value ${cls}`, m.value));
-        tr.appendChild(el("td", "metric-ideal", m.ideal || "–"));
+        tr.appendChild(el("td", `metric-value ${cls}`, formatNumberSv(m.value)));
+        tr.appendChild(el("td", "metric-ideal", m.ideal ? formatNumberSv(m.ideal) : "–"));
+
+        // Delbetyget som stapel + siffra, så man direkt ser vad som drar
+        // upp eller ner totalbetyget.
         const scoreTd = el("td", "metric-score");
-        scoreTd.appendChild(el("span", `score-pill ${cls}`, String(m.score)));
+        const wrap = el("div", `score-bar ${cls}`);
+        const track = el("span", "score-bar-track");
+        const fill = el("span", "score-bar-fill");
+        fill.style.width = `${Math.max(0, Math.min(100, m.score))}%`;
+        track.appendChild(fill);
+        wrap.appendChild(track);
+        wrap.appendChild(el("span", "score-bar-num", String(m.score)));
+        scoreTd.appendChild(wrap);
         tr.appendChild(scoreTd);
+
         tr.appendChild(el("td", "metric-weight", `${Math.round(m.weight * 100)} %`));
         tbody.appendChild(tr);
+    });
+}
+
+// Servern formaterar nyckeltal på engelskt vis ("12.0", "20.5%") - visas
+// med decimalkomma och mellanslag före procenttecknet som på svenska.
+function formatNumberSv(text) {
+    return String(text)
+        .replace(/(\d)\.(\d)/g, "$1,$2")
+        .replace(/(\d)%/g, "$1 %");
+}
+
+const priceFormatter = new Intl.NumberFormat("sv-SE", { maximumFractionDigits: 2, minimumFractionDigits: 2 });
+
+function renderValuation(valuation, currency) {
+    [["graham", "valuation-graham"], ["buffett", "valuation-buffett"]].forEach(([key, id]) => {
+        const card = $(id);
+        const item = valuation[key] || {};
+        const valueEl = card.querySelector(".valuation-value");
+        const diffEl = card.querySelector(".valuation-diff");
+        const noteEl = card.querySelector(".valuation-note");
+        const hasValue = typeof item.value === "number";
+
+        card.classList.toggle("empty", !hasValue);
+        valueEl.textContent = hasValue ? `${priceFormatter.format(item.value)} ${currency}`.trim() : "Ej tillämpligt";
+        diffEl.className = "valuation-diff";
+        if (hasValue) {
+            const pct = Math.round(item.upside * 100);
+            diffEl.textContent = pct >= 0
+                ? `Kursen ligger ${pct} % under värdet`
+                : `Kursen ligger ${Math.abs(pct)} % över värdet`;
+            diffEl.classList.add(pct >= 0 ? "up" : "down");
+        } else {
+            diffEl.textContent = "";
+        }
+        noteEl.textContent = item.note || "";
     });
 }
 
@@ -1424,6 +1471,21 @@ const feedbackChartLegendEl = $("feedback-chart-legend");
 
 accountBtn.addEventListener("click", openAccountView);
 $("account-back").addEventListener("click", () => showView("main-view"));
+
+// "Så räknas betyget" - öppnas från sidfoten, nyckeltalstabellen och
+// värderingsrutan (den sista hoppar direkt till värderingsavsnittet).
+document.querySelectorAll("[data-open-method]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+        showView("method-view");
+        if (btn.dataset.openMethod === "valuation") {
+            $("method-valuation").scrollIntoView({ block: "start" });
+        }
+    });
+});
+$("method-back").addEventListener("click", () => {
+    showView("main-view");
+    if (lastResult) resultEl.scrollIntoView({ block: "start" });
+});
 
 async function openAccountView() {
     if (!currentUser) {

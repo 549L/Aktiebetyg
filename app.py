@@ -85,7 +85,45 @@ def _inject_asset_version():
 
 @app.route("/")
 def index():
-    return render_template("index.html")
+    return render_template("index.html", methodology=_METHODOLOGY)
+
+
+_METHODOLOGY_APPLIES = {
+    "Finanstjänster": "Betalbolag och börser – undantag inom Finans",
+    "Telekom": "Telekomoperatörer – undantag inom Kommunikation",
+}
+
+
+def _build_methodology():
+    """Branschskalorna i den form "Så räknas betyget"-sidan visar dem -
+    byggs direkt ur config/metrics.py så sidan aldrig kan glida isär från
+    hur betyget faktiskt räknas. Skalor med samma namn visas en gång."""
+    from config.metrics import PROFILES
+    from config.industries import translate_industry
+
+    rows, seen = [], set()
+    for key, profile in PROFILES.items():
+        if profile["label"] in seen:
+            continue
+        seen.add(profile["label"])
+        if key == "default":
+            applies = "Bolag utan egen branschskala"
+        elif key.startswith("industry:"):
+            applies = _METHODOLOGY_APPLIES.get(profile["label"]) or translate_industry(key.split(":", 1)[1], "")
+        else:
+            applies = None
+        metrics = sorted(profile["scoring"], key=lambda m: -m["weight"])
+        total = sum(m["weight"] for m in metrics)
+        rows.append({
+            "label": profile["label"],
+            "applies": applies,
+            "metrics": [{"label": m["label"], "weight": round(m["weight"] / total * 100)} for m in metrics],
+        })
+    rows.sort(key=lambda r: (r["label"] == "Övrigt", r["label"]))
+    return rows
+
+
+_METHODOLOGY = _build_methodology()
 
 
 @app.route("/api/register", methods=["POST"])

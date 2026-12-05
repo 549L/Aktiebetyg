@@ -203,6 +203,25 @@
                 </div>
 
                 <div class="result-section">
+                    <h3 class="section-title">Värdering <span class="section-subtitle">· uppskattat värde per aktie</span></h3>
+                    <div class="valuation-grid">
+                        <div class="valuation-card" id="valuation-graham">
+                            <span class="valuation-name">Graham-talet</span>
+                            <span class="valuation-value"></span>
+                            <span class="valuation-diff"></span>
+                            <span class="valuation-note"></span>
+                        </div>
+                        <div class="valuation-card" id="valuation-buffett">
+                            <span class="valuation-name">Buffett-värde <span class="valuation-sub">förenklad kassaflödesvärdering</span></span>
+                            <span class="valuation-value"></span>
+                            <span class="valuation-diff"></span>
+                            <span class="valuation-note"></span>
+                        </div>
+                    </div>
+                    <button type="button" class="link-btn method-link" data-open-method="valuation">Hur räknas värdena?</button>
+                </div>
+
+                <div class="result-section">
                     <h3 class="section-title">Kommande händelser</h3>
                     <ul id="upcoming-events-list" class="upcoming-events-list"></ul>
                 </div>
@@ -217,6 +236,7 @@
                             <tbody></tbody>
                         </table>
                     </div>
+                    <button type="button" class="link-btn method-link" data-open-method>Så räknas betyget</button>
                 </div>
             </section>
         </section>
@@ -303,13 +323,94 @@
                 </div>
             </div>
         </section>
+        <section id="method-view" class="view card-view method-view hidden">
+            <button type="button" id="method-back" class="editor-back-btn">← Tillbaka</button>
+            <h2>Så räknas betyget</h2>
+            <p class="method-intro">Aktiebetyg ger varje aktie ett betyg från 0 till 100 utifrån offentliga nyckeltal. Beräkningen är helt automatisk och samma för alla – ingen manuell bedömning.</p>
+
+            <div class="method-steps">
+                <div class="method-step">
+                    <span class="method-step-num">1</span>
+                    <div>
+                        <h3>Rätt skala för branschen</h3>
+                        <p>Branscher fungerar olika: ett fastighetsbolag ska ha hög belåning, en bank saknar kassalikviditet och ett mjukvarubolag värderas på försäljning snarare än vinst. Därför bedöms varje bolag med nyckeltal som är relevanta för just dess bransch.</p>
+                    </div>
+                </div>
+                <div class="method-step">
+                    <span class="method-step-num">2</span>
+                    <div>
+                        <h3>Delbetyg per nyckeltal</h3>
+                        <p>Varje nyckeltal har ett idealvärde. Når bolaget det blir delbetyget 100, och sedan sjunker det mjukt ju längre ifrån värdet ligger. Vissa nyckeltal ska vara så höga som möjligt (t.ex. avkastning på eget kapital), andra så låga som möjligt (t.ex. skuldsättning) och vissa ska ligga nära ett visst värde (t.ex. P/E).</p>
+                    </div>
+                </div>
+                <div class="method-step">
+                    <span class="method-step-num">3</span>
+                    <div>
+                        <h3>Viktat totalbetyg</h3>
+                        <p>Delbetygen vägs ihop efter hur viktigt varje nyckeltal är i branschen. Saknas data för ett nyckeltal räknas det bort och övriga vikter skalas upp. Förlustbolag får 0 på P/E och bolag utan utdelning räknas som 0 % direktavkastning.</p>
+                    </div>
+                </div>
+                <div class="method-step">
+                    <span class="method-step-num">4</span>
+                    <div>
+                        <h3>Trend och sentiment</h3>
+                        <p>En mindre del av betyget kommer från kursens trend (pris mot 200-dagars glidande medelvärde) och aktiens eget Fear &amp; Greed-index, som väger in om aktien ser översåld eller överköpt ut.</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="method-scale-legend">
+                <span><span class="score-pill good">70–100</span> Starkt</span>
+                <span><span class="score-pill medium">40–69</span> Medel</span>
+                <span><span class="score-pill bad">0–39</span> Svagt</span>
+            </div>
+
+            <h3 class="method-heading">Branschskalor</h3>
+            <p class="muted small method-subintro">Nyckeltal och vikt i standardskalan för varje bransch. Skalorna Tillväxt och Stabila bolag använder samma nyckeltal men väger upp tillväxt respektive lönsamhet och balansräkning.</p>
+            <div class="method-profiles">
+                {% for profile in methodology %}
+                <details class="method-profile">
+                    <summary>
+                        <span class="method-profile-name">{{ profile.label }}</span>
+                        {% if profile.applies %}<span class="method-profile-applies">{{ profile.applies }}</span>{% endif %}
+                    </summary>
+                    <ul class="method-metrics">
+                        {% for m in profile.metrics %}
+                        <li>
+                            <span class="method-metric-label">{{ m.label }}</span>
+                            <span class="method-metric-bar"><span style="width: {{ m.weight * 3 }}%"></span></span>
+                            <span class="method-metric-weight">{{ m.weight }} %</span>
+                        </li>
+                        {% endfor %}
+                    </ul>
+                </details>
+                {% endfor %}
+            </div>
+
+            <h3 class="method-heading" id="method-valuation">Värdering</h3>
+            <div class="method-valuation">
+                <div>
+                    <h4>Graham-talet</h4>
+                    <p>Benjamin Grahams tumregel för det högsta pris en försiktig investerare bör betala: √(22,5 × vinst per aktie × eget kapital per aktie). Talet 22,5 kommer från hans gränser P/E 15 och P/B 1,5. Passar stabila, lönsamma bolag – snabbväxande bolag ser nästan alltid dyra ut.</p>
+                </div>
+                <div>
+                    <h4>Buffett-värde</h4>
+                    <p>En förenklad kassaflödesvärdering i Warren Buffetts anda: dagens vinst per aktie antas växa i takt med omsättningen (högst 15 % per år) i tio år, därefter med 3 % per år för alltid. Allt diskonteras med 10 % avkastningskrav. Resultatet är känsligt för tillväxtantagandet och ska ses som en fingervisning.</p>
+                </div>
+            </div>
+
+            <p class="muted small method-footnote">Data hämtas från Yahoo Finance och kan vara fördröjd eller ofullständig. Betygen och värdena är automatiska beräkningar och utgör inte finansiell rådgivning.</p>
+        </section>
     </main>
 
     <footer class="site-footer">
         <div class="container footer-inner">
             <p class="footer-brand">© {{ current_year }} Aktiebetyg</p>
             <p class="footer-disclaimer">Data från Yahoo Finance. Betygen är automatiska beräkningar utifrån offentliga nyckeltal och utgör inte finansiell rådgivning.</p>
-            <button type="button" id="feedback-open-btn" class="link-btn">Lämna feedback</button>
+            <div class="footer-links">
+                <button type="button" class="link-btn" data-open-method>Så räknas betyget</button>
+                <button type="button" id="feedback-open-btn" class="link-btn">Lämna feedback</button>
+            </div>
         </div>
     </footer>
 

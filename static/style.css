@@ -2384,3 +2384,298 @@ input[type="range"].weight-slider::-moz-range-thumb {
         min-width: 0;
     }
 }
+
+/* --- Delbetyg som stapel i nyckeltalstabellen --- */
+
+.score-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 96px;
+}
+
+.score-bar-track {
+    flex: 1;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--panel-2);
+    overflow: hidden;
+}
+
+.score-bar-fill {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: currentColor;
+    transition: width 0.4s ease;
+}
+
+.score-bar-num {
+    width: 24px;
+    text-align: right;
+    font-size: 0.8rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.score-bar.good { color: var(--green); }
+.score-bar.medium { color: var(--yellow); }
+.score-bar.bad { color: var(--red); }
+
+.method-link {
+    margin-top: 10px;
+    font-size: 0.85rem;
+}
+
+/* --- Värdering (Graham-talet / Buffett-värde) --- */
+
+.valuation-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1px;
+    background: var(--border);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+}
+
+.valuation-card {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 14px 16px;
+    background: var(--panel);
+}
+
+.valuation-name {
+    color: var(--muted);
+    font-size: 0.75rem;
+}
+
+.valuation-sub {
+    color: var(--faint);
+}
+
+.valuation-value {
+    font-size: 1.25rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.valuation-card.empty .valuation-value {
+    font-size: 1rem;
+    color: var(--muted);
+}
+
+.valuation-diff {
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+.valuation-diff:empty,
+.valuation-note:empty {
+    display: none;
+}
+
+.valuation-diff.up { color: var(--green); }
+.valuation-diff.down { color: var(--red); }
+
+.valuation-note {
+    color: var(--faint);
+    font-size: 0.78rem;
+    margin-top: 2px;
+}
+
+/* --- Så räknas betyget --- */
+
+.method-view h3 {
+    font-size: 1rem;
+    margin-bottom: 4px;
+}
+
+.method-intro {
+    color: var(--muted);
+    max-width: 62ch;
+    margin-bottom: 24px;
+}
+
+.method-steps {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+    margin-bottom: 20px;
+}
+
+.method-step {
+    display: flex;
+    gap: 12px;
+    padding: 16px;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+}
+
+.method-step p,
+.method-valuation p {
+    color: var(--muted);
+    font-size: 0.88rem;
+    line-height: 1.55;
+}
+
+.method-step-num {
+    flex-shrink: 0;
+    width: 26px;
+    height: 26px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--accent);
+    color: var(--accent-contrast);
+    font-size: 0.8rem;
+    font-weight: 700;
+}
+
+.method-scale-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    color: var(--muted);
+    font-size: 0.85rem;
+    margin-bottom: 8px;
+}
+
+.method-heading {
+    margin-top: 32px;
+    padding-top: 24px;
+    border-top: 1px solid var(--border);
+}
+
+.method-view h3.method-heading {
+    margin-bottom: 6px;
+}
+
+.method-subintro {
+    margin-bottom: 14px;
+    max-width: 70ch;
+}
+
+.method-profiles {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    align-items: start;
+}
+
+.method-profile {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+}
+
+.method-profile summary {
+    display: flex;
+    flex-direction: column;
+    padding: 10px 14px;
+    cursor: pointer;
+    list-style: none;
+}
+
+.method-profile summary::-webkit-details-marker {
+    display: none;
+}
+
+.method-profile summary::after {
+    content: "+";
+    position: absolute;
+    top: 10px;
+    right: 14px;
+    color: var(--muted);
+}
+
+.method-profile {
+    position: relative;
+}
+
+.method-profile[open] summary::after {
+    content: "−";
+}
+
+.method-profile-name {
+    font-weight: 600;
+    font-size: 0.92rem;
+}
+
+.method-profile-applies {
+    color: var(--faint);
+    font-size: 0.75rem;
+}
+
+.method-metrics {
+    list-style: none;
+    margin: 0;
+    padding: 4px 14px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.method-metrics li {
+    display: grid;
+    grid-template-columns: 1fr 60px 38px;
+    align-items: center;
+    gap: 10px;
+    font-size: 0.82rem;
+}
+
+.method-metric-label {
+    color: var(--text);
+}
+
+.method-metric-bar {
+    height: 5px;
+    border-radius: 999px;
+    background: var(--border);
+    overflow: hidden;
+}
+
+.method-metric-bar span {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+}
+
+.method-metric-weight {
+    text-align: right;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.method-valuation {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+}
+
+.method-valuation h4 {
+    margin: 0 0 4px;
+    font-size: 0.92rem;
+}
+
+.method-footnote {
+    margin-top: 28px;
+}
+
+.footer-links {
+    display: flex;
+    gap: 16px;
+    flex-shrink: 0;
+}
+
+@media (max-width: 700px) {
+    .method-steps,
+    .method-profiles,
+    .method-valuation,
+    .valuation-grid {
+        grid-template-columns: 1fr;
+    }
+}
