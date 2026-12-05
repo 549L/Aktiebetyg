@@ -1,0 +1,17 @@
+# Besöker sidan regelbundet så att Renders gratisnivå aldrig hinner
+# söva den (den somnar efter ca 15 min utan trafik). Körs helt på GitHub,
+# gratis eftersom repot är publikt.
+name: Håll sidan vaken
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Besök Aktiebetyg
+        run: curl -fsS -m 90 --retry 3 --retry-delay 10 -o /dev/null -w "%{http_code} på %{time_total}s\n" https://aktiebetyg.onrender.com/api/me
