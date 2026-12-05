@@ -15,27 +15,6 @@ import feedback_store
 
 app = Flask(__name__)
 
-
-def _migrate_buffett_pe():
-    """TILLFÄLLIG engångsrättning (tas bort efter driftsättning): Buffett-
-    skalans P/E hade ideal 18/tolerans 10, vilket straffade billiga
-    kvalitetsbolag (P/E 8 gav ~4 poäng). Idempotent."""
-    record = scales_store.get_scale("b34a70178e6e45e0b64a080deeb7e8ef")
-    if not record or record.get("created_by") != "549L":
-        return
-    changed = False
-    for row in record["profiles"].get("default", {}).get("metrics", []):
-        if row["key"] == "pe_ratio" and float(row["ideal"]) == 18 and float(row["tolerance"]) == 10:
-            row["ideal"], row["tolerance"] = 15, 20
-            changed = True
-    if changed:
-        scales_store.update_scale(record["id"], record["name"], record["profiles"])
-
-
-try:
-    _migrate_buffett_pe()
-except Exception:
-    pass
 # Krävs för att signera inloggningskakan (Flask-sessionen). Sätt
 # FLASK_SECRET_KEY på Render så inloggningar inte ogiltigförklaras vid
 # varje omstart - lokalt räcker en hårdkodad utvecklingsnyckel.
