@@ -76,18 +76,56 @@ function ratingClass(rating) {
 // Sökfält med förslag
 // ---------------------------------------------------------------------------
 
+// Vanliga bolag som visas som förslag DIREKT medan du skriver, innan
+// svaret från servern hunnit komma - så listan aldrig känns seg.
+const POPULAR_TICKERS = [
+    ["AAPL", "Apple Inc.", "NASDAQ"], ["MSFT", "Microsoft Corporation", "NASDAQ"],
+    ["NVDA", "NVIDIA Corporation", "NASDAQ"], ["AMZN", "Amazon.com, Inc.", "NASDAQ"],
+    ["GOOGL", "Alphabet Inc. (Google)", "NASDAQ"], ["META", "Meta Platforms, Inc.", "NASDAQ"],
+    ["TSLA", "Tesla, Inc.", "NASDAQ"], ["NFLX", "Netflix, Inc.", "NASDAQ"],
+    ["AMD", "Advanced Micro Devices", "NASDAQ"], ["INTC", "Intel Corporation", "NASDAQ"],
+    ["BRK-B", "Berkshire Hathaway", "NYSE"], ["KO", "Coca-Cola Company", "NYSE"],
+    ["JPM", "JPMorgan Chase", "NYSE"], ["V", "Visa Inc.", "NYSE"],
+    ["NVO", "Novo Nordisk", "NYSE"], ["SPOT", "Spotify Technology", "NYSE"],
+    ["VOLV-B.ST", "Volvo, AB ser. B", "Stockholm"], ["ERIC-B.ST", "Ericsson ser. B", "Stockholm"],
+    ["INVE-B.ST", "Investor ser. B", "Stockholm"], ["ATCO-A.ST", "Atlas Copco ser. A", "Stockholm"],
+    ["HM-B.ST", "H&M ser. B", "Stockholm"], ["SEB-A.ST", "SEB ser. A", "Stockholm"],
+    ["SHB-A.ST", "Handelsbanken ser. A", "Stockholm"], ["SWED-A.ST", "Swedbank ser. A", "Stockholm"],
+    ["ABB.ST", "ABB Ltd", "Stockholm"], ["AZN.ST", "AstraZeneca", "Stockholm"],
+    ["SAND.ST", "Sandvik", "Stockholm"], ["ESSITY-B.ST", "Essity ser. B", "Stockholm"],
+    ["EVO.ST", "Evolution", "Stockholm"], ["SAAB-B.ST", "Saab ser. B", "Stockholm"],
+    ["TELIA.ST", "Telia Company", "Stockholm"], ["ALFA.ST", "Alfa Laval", "Stockholm"],
+    ["HEXA-B.ST", "Hexagon ser. B", "Stockholm"], ["ASSA-B.ST", "Assa Abloy ser. B", "Stockholm"],
+    ["SKF-B.ST", "SKF ser. B", "Stockholm"], ["BOL.ST", "Boliden", "Stockholm"],
+    ["NIBE-B.ST", "NIBE Industrier ser. B", "Stockholm"], ["SINCH.ST", "Sinch", "Stockholm"],
+].map(([symbol, name, exchange]) => ({ symbol, name, exchange }));
+
+function localSuggestions(query) {
+    const q = query.toLowerCase();
+    return POPULAR_TICKERS.filter((t) =>
+        t.symbol.toLowerCase().startsWith(q) ||
+        t.name.toLowerCase().split(/[\s,.()&-]+/).some((word) => word.startsWith(q)) ||
+        t.name.toLowerCase().startsWith(q));
+}
+
 function createTickerAutocomplete(inputEl, listEl, onSelect) {
     let abortController = null;
     let debounceTimer = null;
     let activeIndex = -1;
     let suggestions = [];
+    const cache = new Map(); // sökord -> serverns träffar, för omedelbara svar
+
+    function cancelPending() {
+        clearTimeout(debounceTimer);
+        if (abortController) abortController.abort();
+        abortController = null;
+    }
 
     function hide() {
         // Avbryt även en väntande sökning - annars kunde förslagslistan
         // dyka upp igen EFTER att man tryckt Analysera och skjuta undan
         // resultatet.
-        clearTimeout(debounceTimer);
-        if (abortController) abortController.abort();
+        cancelPending();
         listEl.classList.add("hidden");
         listEl.innerHTML = "";
         suggestions = [];
@@ -104,12 +142,13 @@ function createTickerAutocomplete(inputEl, listEl, onSelect) {
         onSelect(match);
     }
 
-    function render(matches) {
+    // Visar listan utan att avbryta en väntande serversökning.
+    function render(matches, loading) {
         suggestions = matches;
         activeIndex = -1;
         listEl.innerHTML = "";
-        if (matches.length === 0) {
-            hide();
+        if (matches.length === 0 && !loading) {
+            listEl.classList.add("hidden");
             return;
         }
         matches.forEach((match) => {
@@ -124,26 +163,45 @@ function createTickerAutocomplete(inputEl, listEl, onSelect) {
             });
             listEl.appendChild(li);
         });
+        if (loading) listEl.appendChild(el("li", "suggestion-loading", "Söker…"));
         listEl.classList.remove("hidden");
+    }
+
+    function merge(primary, extra) {
+        const seen = new Set(primary.map((m) => m.symbol));
+        return primary.concat(extra.filter((m) => !seen.has(m.symbol))).slice(0, 8);
     }
 
     inputEl.addEventListener("input", () => {
         const query = inputEl.value.trim();
-        clearTimeout(debounceTimer);
-        if (query.length < 2) {
+        cancelPending();
+        if (query.length < 1) {
             hide();
             return;
         }
+
+        const key = query.toLowerCase();
+        const local = localSuggestions(query);
+        if (cache.has(key)) {
+            render(merge(local, cache.get(key)), false);
+            return;
+        }
+        // Direkt: lokala träffar + "Söker…" medan servern svarar.
+        render(local, query.length >= 2);
+        if (query.length < 2) return;
+
         debounceTimer = setTimeout(async () => {
-            if (abortController) abortController.abort();
-            abortController = new AbortController();
+            const controller = new AbortController();
+            abortController = controller;
             try {
-                const res = await fetch(`/api/search/${encodeURIComponent(query)}`, { signal: abortController.signal });
-                render(await res.json());
+                const res = await fetch(`/api/search/${encodeURIComponent(query)}`, { signal: controller.signal });
+                const matches = await res.json();
+                cache.set(key, matches);
+                if (inputEl.value.trim().toLowerCase() === key) render(merge(local, matches), false);
             } catch (err) {
-                if (err.name !== "AbortError") hide();
+                if (err.name !== "AbortError") render(local, false);
             }
-        }, 200);
+        }, 120);
     });
 
     inputEl.addEventListener("keydown", (e) => {

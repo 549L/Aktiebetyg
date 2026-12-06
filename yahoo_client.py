@@ -163,6 +163,14 @@ def _search_candidates(query: str, pool_size: int) -> list:
 
 
 def search_symbols(query: str, limit: int = 8) -> list:
+    # Samma sökord oavsett stora/små bokstäver och mellanslag delar cache.
+    return _search_symbols_cached(" ".join(query.lower().split()), limit)
+
+
+# Sökförslagen ska kännas omedelbara - samma sökord (t.ex. "volvo") slås
+# bara upp mot Yahoo en gång i timmen.
+@ttl_cache(3600, max_entries=1000)
+def _search_symbols_cached(query: str, limit: int) -> list:
     """Slår upp ticker-symboler utifrån ett fritextnamn (t.ex. "Volvo" eller
     "Ericsson"), så att användaren inte måste veta den exakta Yahoo-tickern.
     Returnerar en lista med {"symbol", "name", "exchange"}.

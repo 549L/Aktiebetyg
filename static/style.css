@@ -2860,3 +2860,10 @@ input[type="range"].weight-slider::-moz-range-thumb {
         grid-template-columns: 1fr;
     }
 }
+
+.suggestion-loading {
+    color: var(--faint);
+    font-size: 0.82rem;
+    cursor: default;
+    pointer-events: none;
+}
