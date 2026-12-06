@@ -2867,3 +2867,7 @@ input[type="range"].weight-slider::-moz-range-thumb {
     cursor: default;
     pointer-events: none;
 }
+
+.valuation-grid:has(> .valuation-card.hidden) {
+    grid-template-columns: 1fr;
+}

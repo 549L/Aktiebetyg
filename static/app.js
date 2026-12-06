@@ -332,7 +332,6 @@ function renderResult(data) {
     renderSignalList($("positives-list"), data.positives, "Inga tydliga styrkor i tillgänglig data.");
     renderSignalList($("negatives-list"), data.negatives, "Inga tydliga svagheter i tillgänglig data.");
     renderUpcomingEvents(data.upcoming_events || []);
-    renderValuation(data.valuation || {}, data.currency || "");
     renderMetricsTable(data.metrics || []);
 
     resultEl.classList.remove("hidden");
@@ -368,6 +367,10 @@ function renderResultScale(data) {
         label = label.replace(entry.storedName, entry.name);
     }
     $("scale-label").textContent = label ? `· ${label}` : "";
+
+    // Graham-talet visas bara med Grahams skala och Buffett-värdet bara med
+    // Buffetts - annars syns ingen värderingsruta alls.
+    renderValuation(data.valuation || {}, data.currency || "", entry ? entry.valuation : null);
 }
 
 function renderScoreGauge(score) {
@@ -489,9 +492,11 @@ function formatNumberSv(text) {
 
 const priceFormatter = new Intl.NumberFormat("sv-SE", { maximumFractionDigits: 2, minimumFractionDigits: 2 });
 
-function renderValuation(valuation, currency) {
+function renderValuation(valuation, currency, only) {
+    $("valuation-section").classList.toggle("hidden", !only);
     [["graham", "valuation-graham"], ["buffett", "valuation-buffett"]].forEach(([key, id]) => {
         const card = $(id);
+        card.classList.toggle("hidden", key !== only);
         const item = valuation[key] || {};
         const valueEl = card.querySelector(".valuation-value");
         const diffEl = card.querySelector(".valuation-diff");
@@ -776,11 +781,13 @@ const EXPERT_SCALES = {
         name: "Warren Buffett",
         description: "Förutsägbara kvalitetsbolag – hög avkastning på kapitalet, starka marginaler, låg skuld och jämn tillväxt till rimligt pris.",
         avatar: "/static/images/warren_buffett.jpg",
+        valuation: "buffett",
     },
     "Benjamin Grahams Scale": {
         name: "Benjamin Graham",
         description: "Värdeinvestering med säkerhetsmarginal – lågt P/E och P/B, stark balansräkning.",
         avatar: "/static/images/benjamin_graham.jpg",
+        valuation: "graham",
     },
 };
 
@@ -811,6 +818,7 @@ function scaleEntries() {
             name: expert ? expert.name : s.name,
             description: expert ? expert.description : isPublic ? "Kuraterad betygsskala." : "Din egen betygsskala.",
             avatar: expert ? expert.avatar : null,
+            valuation: expert ? expert.valuation : null,
             group: isPublic ? "expert" : "own",
             canEdit: Boolean(currentUser) && s.created_by === currentUser.username,
         };
