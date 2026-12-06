@@ -235,6 +235,7 @@ function createTickerAutocomplete(inputEl, listEl, onSelect) {
 
 const form = $("search-form");
 const input = $("ticker-input");
+if (window.matchMedia("(max-width: 600px)").matches) input.placeholder = "Sök bolag eller ticker";
 const statusEl = $("status");
 const resultEl = $("result");
 const analyzeBtn = form.querySelector('button[type="submit"]');
@@ -267,7 +268,8 @@ async function runAnalysis(rawTicker) {
     input.blur(); // stänger mobilens tangentbord, som annars rubbar scrollningen
 
     tickerAutocomplete.hide();
-    setStatus(`Analyserar ${ticker.toUpperCase()}…`, "loading");
+    setStatus("");
+    showSkeleton(ticker);
     resultEl.classList.add("hidden");
     analyzeBtn.disabled = true;
     currentTicker = ticker;
@@ -279,19 +281,49 @@ async function runAnalysis(rawTicker) {
         const data = await res.json();
 
         if (!res.ok || data.error) {
+            hideSkeleton();
             setStatus(data.error || "Kunde inte hämta data för bolaget.", "error");
             return;
         }
 
         setStatus("");
+        hideSkeleton();
         renderResult(data);
         rememberRecent(data);
         updateShareUrl(data.ticker, data.name);
     } catch (err) {
+        hideSkeleton();
         setStatus("Kunde inte nå servern. Försök igen om en stund.", "error");
     } finally {
         analyzeBtn.disabled = false;
     }
+}
+
+// Ett skelett i resultatets form med skimmer medan analysen pågår, och
+// en text som visar vad som händer - känns snabbare än en snurra.
+const skeletonEl = $("result-skeleton");
+const SKELETON_STEPS = ["Hämtar kurs och nyckeltal", "Väljer skala för branschen", "Räknar ut delbetyg", "Sammanställer analysen"];
+let skeletonTimer = null;
+
+function showSkeleton(ticker) {
+    let step = 0;
+    const stepEl = $("skeleton-step");
+    $("skeleton-ticker").textContent = ticker.toUpperCase();
+    stepEl.textContent = `${SKELETON_STEPS[0]}…`;
+    skeletonEl.classList.remove("hidden");
+    clearInterval(skeletonTimer);
+    skeletonTimer = setInterval(() => {
+        step = Math.min(step + 1, SKELETON_STEPS.length - 1);
+        stepEl.textContent = `${SKELETON_STEPS[step]}…`;
+    }, 900);
+    const header = document.querySelector(".site-header");
+    const top = skeletonEl.getBoundingClientRect().top + window.scrollY - (header ? header.offsetHeight : 0) - 12;
+    if (window.scrollY < top - 200 || window.scrollY > top) window.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+}
+
+function hideSkeleton() {
+    clearInterval(skeletonTimer);
+    skeletonEl.classList.add("hidden");
 }
 
 // Hoppar till resultatets överkant (under det fasta sidhuvudet). Görs
@@ -373,14 +405,45 @@ function renderResultScale(data) {
     renderValuation(data.valuation || {}, data.currency || "", entry ? entry.valuation : null);
 }
 
+const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+let gaugeAnimation = null;
+
+// Betyget "räknas upp" medan ringen fylls - en kort, mjuk avslöjning
+// istället för att siffran bara dyker upp.
 function renderScoreGauge(score) {
     const gauge = $("score-gauge");
+    const valueEl = $("gauge-value");
+    const numberEl = $("score-value");
     const hasScore = score !== null && score !== undefined;
-    gauge.classList.remove("good", "medium", "bad", "empty");
+    gauge.classList.remove("good", "medium", "bad", "empty", "revealed");
     gauge.classList.add(hasScore ? scoreClass(score) : "empty");
-    $("gauge-value").setAttribute("stroke-dasharray", `${hasScore ? score : 0} 100`);
-    $("score-value").textContent = hasScore ? score : "–";
     $("score-verdict").textContent = hasScore ? scoreVerdict(score) : "Otillräcklig data";
+
+    clearInterval(gaugeAnimation);
+    if (!hasScore || prefersReducedMotion) {
+        valueEl.setAttribute("stroke-dasharray", `${hasScore ? score : 0} 100`);
+        numberEl.textContent = hasScore ? score : "–";
+        gauge.classList.add("revealed");
+        return;
+    }
+
+    const duration = 1100;
+    const start = performance.now();
+    valueEl.setAttribute("stroke-dasharray", "0 100");
+    numberEl.textContent = "0";
+    // setInterval istället för requestAnimationFrame så animationen alltid
+    // når sitt slutvärde, även om fliken ligger i bakgrunden.
+    gaugeAnimation = setInterval(() => {
+        const t = Math.min(1, (performance.now() - start) / duration);
+        const eased = 1 - Math.pow(1 - t, 3);
+        const current = score * eased;
+        valueEl.setAttribute("stroke-dasharray", `${current.toFixed(2)} 100`);
+        numberEl.textContent = String(Math.round(current));
+        if (t >= 1) {
+            clearInterval(gaugeAnimation);
+            gauge.classList.add("revealed");
+        }
+    }, 16);
 }
 
 function renderYearChange(chart) {
@@ -457,7 +520,7 @@ function renderUpcomingEvents(events) {
 function renderMetricsTable(metrics) {
     const tbody = document.querySelector("#metrics-table tbody");
     tbody.innerHTML = "";
-    metrics.forEach((m) => {
+    metrics.forEach((m, index) => {
         const cls = scoreClass(m.score);
         const tr = el("tr");
         tr.appendChild(el("td", "metric-label", m.label));
@@ -470,7 +533,9 @@ function renderMetricsTable(metrics) {
         const wrap = el("div", `score-bar ${cls}`);
         const track = el("span", "score-bar-track");
         const fill = el("span", "score-bar-fill");
-        fill.style.width = `${Math.max(0, Math.min(100, m.score))}%`;
+        fill.style.width = "0%";
+        fill.style.transitionDelay = `${0.25 + index * 0.07}s`;
+        setTimeout(() => { fill.style.width = `${Math.max(0, Math.min(100, m.score))}%`; }, 30);
         track.appendChild(fill);
         wrap.appendChild(track);
         wrap.appendChild(el("span", "score-bar-num", String(m.score)));

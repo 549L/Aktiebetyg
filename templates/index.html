@@ -68,7 +68,7 @@
                 </form>
 
                 <p class="search-hint">
-                    <span>Prova:</span>
+                    <span class="search-hint-label">Prova:</span>
                     <button type="button" class="hint-chip" data-ticker="AAPL">Apple</button>
                     <button type="button" class="hint-chip" data-ticker="VOLV-B.ST">Volvo</button>
                     <button type="button" class="hint-chip" data-ticker="NVDA">Nvidia</button>
@@ -127,6 +127,23 @@
             </div>
 
             <div id="status" class="status" role="status" aria-live="polite"></div>
+
+            <div id="result-skeleton" class="result skeleton hidden" aria-hidden="true">
+                <div class="skeleton-head">
+                    <div class="skeleton-lines">
+                        <span class="sk sk-title"></span>
+                        <span class="sk sk-meta"></span>
+                        <p class="skeleton-step"><span id="skeleton-ticker" class="ticker-chip"></span> <span id="skeleton-step"></span></p>
+                    </div>
+                    <span class="sk sk-ring"></span>
+                </div>
+                <div class="skeleton-stats">
+                    <span class="sk"></span><span class="sk"></span><span class="sk"></span>
+                </div>
+                <span class="sk sk-chart"></span>
+                <span class="sk sk-line"></span>
+                <span class="sk sk-line short"></span>
+            </div>
 
             <section id="result" class="result hidden" aria-labelledby="company-name">
                 <div class="result-header">

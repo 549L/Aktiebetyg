@@ -2871,3 +2871,243 @@ input[type="range"].weight-slider::-moz-range-thumb {
 .valuation-grid:has(> .valuation-card.hidden) {
     grid-template-columns: 1fr;
 }
+
+/* ==========================================================================
+   Detaljer som gör upplevelsen levande
+   ========================================================================== */
+
+/* Mjukt ljus bakom startsektionen */
+.hero {
+    position: relative;
+    isolation: isolate;
+}
+
+.hero::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: -80px -10% auto;
+    height: 340px;
+    background:
+        radial-gradient(40% 60% at 30% 40%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 70%),
+        radial-gradient(35% 55% at 72% 30%, color-mix(in srgb, var(--green) 10%, transparent), transparent 70%);
+    filter: blur(30px);
+    opacity: 0.9;
+    pointer-events: none;
+    animation: hero-glow 14s ease-in-out infinite alternate;
+}
+
+@keyframes hero-glow {
+    from { transform: translateX(-3%) scale(1); }
+    to { transform: translateX(3%) scale(1.06); }
+}
+
+/* Poängmätaren: glöd i betygets färg när den fyllts */
+.score-gauge svg {
+    transition: filter 0.6s ease;
+}
+
+.gauge-value {
+    transition: none;
+}
+
+.score-gauge.revealed.good svg { filter: drop-shadow(0 0 10px color-mix(in srgb, var(--green) 45%, transparent)); }
+.score-gauge.revealed.medium svg { filter: drop-shadow(0 0 10px color-mix(in srgb, var(--yellow) 40%, transparent)); }
+.score-gauge.revealed.bad svg { filter: drop-shadow(0 0 10px color-mix(in srgb, var(--red) 40%, transparent)); }
+
+.gauge-verdict {
+    opacity: 0;
+    transform: translateY(4px);
+    transition: opacity 0.35s ease, transform 0.35s ease;
+}
+
+.score-gauge.revealed .gauge-verdict {
+    opacity: 1;
+    transform: none;
+}
+
+/* Delbetygsstaplarna fylls i tur och ordning */
+.score-bar-fill {
+    transition: width 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Resultatets delar glider in en efter en */
+.result:not(.skeleton) > * {
+    animation: rise 0.45s ease both;
+}
+
+.result:not(.skeleton) > *:nth-child(2) { animation-delay: 0.06s; }
+.result:not(.skeleton) > *:nth-child(3) { animation-delay: 0.12s; }
+.result:not(.skeleton) > *:nth-child(4) { animation-delay: 0.18s; }
+.result:not(.skeleton) > *:nth-child(5) { animation-delay: 0.24s; }
+.result:not(.skeleton) > *:nth-child(n+6) { animation-delay: 0.3s; }
+
+/* Laddningsskelett */
+.skeleton {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+}
+
+.skeleton-head {
+    display: flex;
+    justify-content: space-between;
+    gap: 20px;
+}
+
+.skeleton-lines {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.sk {
+    display: block;
+    border-radius: 8px;
+    background: linear-gradient(90deg, var(--panel-2) 0%, var(--border-strong) 50%, var(--panel-2) 100%);
+    background-size: 200% 100%;
+    animation: shimmer 1.3s linear infinite;
+}
+
+.sk-title { height: 26px; width: 55%; }
+.sk-meta { height: 16px; width: 35%; }
+.sk-ring { width: 110px; height: 110px; border-radius: 50%; flex-shrink: 0; }
+.sk-chart { height: 180px; border-radius: var(--radius); }
+.sk-line { height: 14px; width: 90%; }
+.sk-line.short { width: 60%; }
+
+.skeleton-stats {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+}
+
+.skeleton-stats .sk {
+    height: 58px;
+    border-radius: var(--radius-sm);
+}
+
+.skeleton-step {
+    margin-top: 6px;
+    color: var(--muted);
+    font-size: 0.88rem;
+}
+
+@keyframes shimmer {
+    from { background-position: 200% 0; }
+    to { background-position: -200% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .hero::before,
+    .sk,
+    .result:not(.skeleton) > * {
+        animation: none;
+    }
+}
+
+/* ==========================================================================
+   Startsidan på mobil - luftigare, renare och allt i en tumvänlig kolumn
+   ========================================================================== */
+
+@media (max-width: 600px) {
+    main {
+        padding-block: 28px 40px;
+    }
+
+    .hero {
+        margin-bottom: 22px;
+    }
+
+    .hero h1 {
+        font-size: 1.7rem;
+        line-height: 1.15;
+        margin-bottom: 20px;
+    }
+
+    .lead {
+        display: none;
+    }
+
+    #search-form {
+        flex-direction: row;
+        gap: 8px;
+    }
+
+    #ticker-input {
+        height: 50px;
+        font-size: 16px; /* under 16px zoomar iOS in när fältet får fokus */
+        padding-right: 12px;
+    }
+
+    #search-form > .btn-primary {
+        height: 50px;
+        padding: 0 16px;
+        font-size: 0.95rem;
+    }
+
+    .search-hint {
+        flex-wrap: nowrap;
+        justify-content: flex-start;
+        overflow-x: auto;
+        scrollbar-width: none;
+        margin: 14px -16px 0;
+        padding: 0 16px;
+        -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 16px, #000 calc(100% - 24px), transparent);
+        mask-image: linear-gradient(90deg, transparent 0, #000 16px, #000 calc(100% - 24px), transparent);
+    }
+
+    .search-hint::-webkit-scrollbar {
+        display: none;
+    }
+
+    .search-hint-label {
+        display: none;
+    }
+
+    .hint-chip {
+        flex-shrink: 0;
+        padding: 6px 14px;
+        background: var(--panel);
+    }
+
+    /* Rutorna blir en sammanhållen lista istället för tre lösa lådor */
+    .panels {
+        gap: 0;
+        border-radius: var(--radius);
+        box-shadow: var(--shadow-card);
+    }
+
+    .panel {
+        border-radius: 0;
+        box-shadow: none;
+    }
+
+    .panel + .panel {
+        margin-top: -1px;
+    }
+
+    .panel:first-child {
+        border-radius: var(--radius) var(--radius) 0 0;
+    }
+
+    .panel:last-child {
+        border-radius: 0 0 var(--radius) var(--radius);
+    }
+
+    .panel:hover,
+    .panel[open] {
+        position: relative;
+        z-index: 1;
+    }
+
+    .sk-ring {
+        width: 88px;
+        height: 88px;
+    }
+
+    .sk-chart {
+        height: 140px;
+    }
+}
