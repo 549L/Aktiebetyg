@@ -83,6 +83,11 @@ function createTickerAutocomplete(inputEl, listEl, onSelect) {
     let suggestions = [];
 
     function hide() {
+        // Avbryt även en väntande sökning - annars kunde förslagslistan
+        // dyka upp igen EFTER att man tryckt Analysera och skjuta undan
+        // resultatet.
+        clearTimeout(debounceTimer);
+        if (abortController) abortController.abort();
         listEl.classList.add("hidden");
         listEl.innerHTML = "";
         suggestions = [];
@@ -201,6 +206,8 @@ async function runAnalysis(rawTicker) {
     const ticker = (rawTicker || "").trim();
     if (!ticker) return;
 
+    input.blur(); // stänger mobilens tangentbord, som annars rubbar scrollningen
+
     tickerAutocomplete.hide();
     setStatus(`Analyserar ${ticker.toUpperCase()}…`, "loading");
     resultEl.classList.add("hidden");
@@ -227,6 +234,18 @@ async function runAnalysis(rawTicker) {
     } finally {
         analyzeBtn.disabled = false;
     }
+}
+
+// Hoppar till resultatets överkant (under det fasta sidhuvudet). Görs
+// en kort stund efter renderingen så layouten hunnit sätta sig, och som en vanlig
+// fönsterscroll istället för scrollIntoView, som kunde avbrytas halvvägs.
+function scrollToResult() {
+    setTimeout(() => {
+        const header = document.querySelector(".site-header");
+        const offset = (header ? header.offsetHeight : 0) + 12;
+        const top = resultEl.getBoundingClientRect().top + window.scrollY - offset;
+        window.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+    }, 60);
 }
 
 // Delbar länk: ?aktie=TICKER öppnar analysen direkt (se init längst ned).
@@ -259,7 +278,7 @@ function renderResult(data) {
     renderMetricsTable(data.metrics || []);
 
     resultEl.classList.remove("hidden");
-    resultEl.scrollIntoView({ behavior: "smooth", block: "start" });
+    scrollToResult();
 
     currentTicker = data.ticker;
     if (currentChartPeriod === "1y" && data.chart) {
@@ -697,7 +716,7 @@ const PUBLIC_SCALE_OWNER = "549L";
 const EXPERT_SCALES = {
     "Warren Buffets Scale": {
         name: "Warren Buffett",
-        description: "Kvalitetsbolag med hög avkastning på kapitalet, starka marginaler och låg skuld.",
+        description: "Förutsägbara kvalitetsbolag – hög avkastning på kapitalet, starka marginaler, låg skuld och jämn tillväxt till rimligt pris.",
         avatar: "/static/images/warren_buffett.jpg",
     },
     "Benjamin Grahams Scale": {

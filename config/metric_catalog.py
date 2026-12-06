@@ -53,6 +53,35 @@ _EXTRA_METRICS = [
         "positive_text": "Analytikernas riktkurs ligger {value} över dagens pris.",
         "negative_text": "Analytikernas riktkurs ligger {value} under dagens pris.",
     },
+    # Beta - hur mycket aktien svänger jämfört med marknaden. Ett lågt värde
+    # tyder på en förutsägbar verksamhet, ett högt på en cyklisk/spekulativ.
+    {
+        "key": "beta",
+        "label": "Beta (kurssvängningar mot marknaden)",
+        "source": "beta",
+        "type": "lower_better",
+        "ideal": 1.0,
+        "ceiling": 1.8,
+        "weight": 0.10,
+        "format": "{:.2f}",
+        "positive_text": "Betavärdet på {value} tyder på en stabil, förutsägbar aktie.",
+        "negative_text": "Betavärdet på {value} betyder att aktien svänger kraftigt, ofta ett tecken på en cyklisk eller svårförutsägbar verksamhet.",
+    },
+    # Samma omsättningstillväxt som ovan, men som "target": både krympande
+    # och explosiv tillväxt ger lägre poäng. För investerare som vill ha
+    # jämn, förutsägbar tillväxt snarare än en tillfällig boom.
+    {
+        "key": "steady_growth",
+        "label": "Jämn omsättningstillväxt",
+        "source": "revenueGrowth",
+        "type": "target",
+        "ideal": 0.08,
+        "scale": 0.20,
+        "weight": 0.10,
+        "format": "{:.1%}",
+        "positive_text": "Omsättningen växer jämnt med {value}, ett tecken på en förutsägbar verksamhet.",
+        "negative_text": "Omsättningstillväxten på {value} är långt från jämn och förutsägbar - antingen krymper bolaget eller så växer det i en takt som sällan håller i längden.",
+    },
 ]
 
 
