@@ -121,7 +121,7 @@
                                 </tbody>
                             </table>
                         </div>
-                        <button type="button" id="triggers-launcher" class="link-btn">Visa som tidslinje →</button>
+                        <button type="button" id="triggers-launcher" class="link-btn">Visa alla händelser →</button>
                     </div>
                 </details>
             </div>
@@ -297,30 +297,47 @@
             </div>
         </section>
 
-        <section id="triggers-timeline" class="view card-view hidden">
+        <section id="triggers-timeline" class="view card-view tl-view hidden">
             <button type="button" id="triggers-back" class="editor-back-btn">← Tillbaka</button>
 
-            <div class="triggers-timeline-header">
+            <div class="tl-head">
                 <div>
                     <h2>Kommande kurshändelser</h2>
-                    <p id="triggers-disclaimer" class="muted small triggers-disclaimer"></p>
+                    <p class="muted tl-sub">Händelser de närmaste 60 dagarna som kan få kursen att röra sig kraftigt.</p>
                 </div>
-                <div class="triggers-count-tabs" role="tablist">
-                    <button type="button" class="triggers-count-tab" data-count="5">Topp 5</button>
-                    <button type="button" class="triggers-count-tab" data-count="10">Topp 10</button>
-                    <button type="button" class="triggers-count-tab active" data-count="20">Alla</button>
+                <div class="tl-stats">
+                    <div class="tl-stat">
+                        <span id="tl-stat-count" class="tl-stat-num">–</span>
+                        <span class="tl-stat-label">händelser</span>
+                    </div>
+                    <div class="tl-stat">
+                        <span id="tl-stat-week" class="tl-stat-num">–</span>
+                        <span class="tl-stat-label">närmaste 7 dagarna</span>
+                    </div>
+                    <div class="tl-stat">
+                        <span id="tl-stat-next" class="tl-stat-num">–</span>
+                        <span id="tl-stat-next-label" class="tl-stat-label">till nästa</span>
+                    </div>
                 </div>
             </div>
 
-            <div class="triggers-timeline-wrap">
-                <div id="triggers-timeline-scroll" class="triggers-timeline-scroll">
-                    <div id="triggers-timeline-track" class="triggers-timeline-track"></div>
+            <div class="tl-overview-wrap">
+                <div id="tl-overview" class="tl-overview" aria-label="Översikt över de kommande 60 dagarna"></div>
+            </div>
+
+            <div class="tl-toolbar">
+                <input type="search" id="tl-search" class="tl-search" placeholder="Filtrera på bolag eller ticker" autocomplete="off">
+                <div class="segmented" role="group" aria-label="Sortera">
+                    <button type="button" class="active" data-sort="date">Datum</button>
+                    <button type="button" data-sort="impact">Störst rörelse</button>
                 </div>
-                <div class="timeline-scrubber">
-                    <div id="timeline-scrubber-track" class="timeline-scrubber-track">
-                        <div id="timeline-scrubber-thumb" class="timeline-scrubber-thumb"></div>
-                    </div>
-                </div>
+            </div>
+
+            <div id="tl-list" class="tl-list"></div>
+
+            <div class="tl-disclaimer">
+                <strong>Om listan</strong>
+                <p id="triggers-disclaimer"></p>
             </div>
         </section>
         <section id="method-view" class="view card-view method-view hidden">
@@ -449,32 +466,6 @@
             <p id="feedback-status" class="feedback-status hidden"></p>
         </div>
     </dialog>
-
-    <div id="trigger-detail-overlay" class="trigger-detail-overlay hidden">
-        <div id="trigger-detail-card" class="trigger-detail-card" role="dialog" aria-modal="true" aria-labelledby="trigger-detail-company">
-            <button type="button" id="trigger-detail-close" class="trigger-detail-close" aria-label="Stäng">×</button>
-            <span id="trigger-detail-rank" class="timeline-event-rank"></span>
-            <h3 id="trigger-detail-company"></h3>
-            <p id="trigger-detail-date" class="trigger-detail-date"></p>
-            <p id="trigger-detail-description" class="trigger-detail-description"></p>
-
-            <div class="trigger-outcome trigger-outcome-up">
-                <div class="trigger-outcome-head">
-                    <span>Positivt utfall</span>
-                    <span id="trigger-detail-impact-up"></span>
-                </div>
-                <p id="trigger-detail-outcome-up"></p>
-            </div>
-
-            <div class="trigger-outcome trigger-outcome-down">
-                <div class="trigger-outcome-head">
-                    <span>Negativt utfall</span>
-                    <span id="trigger-detail-impact-down"></span>
-                </div>
-                <p id="trigger-detail-outcome-down"></p>
-            </div>
-        </div>
-    </div>
 
     <script src="{{ asset_url('app.js') }}"></script>
 </body>

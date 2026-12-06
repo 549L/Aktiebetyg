@@ -1741,422 +1741,384 @@ function buildFeedbackPieSvg(counts, total) {
 }
 
 // ---------------------------------------------------------------------------
-// Kommande kurshändelser - en helsidesvy (se showView) med en horisontell
-// tidslinje över upp till 20 handplockade, rankade potentiella triggers
-// inom de närmaste ~2 månaderna (se triggers_data.py på serversidan).
+// Kommande kurshändelser - helsidesvy med en översiktsremsa (60 dagar) och
+// en lista grupperad per vecka. Varje händelse fälls ut på plats med
+// möjliga utfall, och kan analyseras eller läggas i kalendern direkt.
+// Datan kommer från /api/triggers (se triggers_data.py).
 // ---------------------------------------------------------------------------
 
-const triggersLauncherBtn = document.getElementById("triggers-launcher");
-const triggersBackBtn = document.getElementById("triggers-back");
-const triggersTimelineScrollEl = document.getElementById("triggers-timeline-scroll");
-const triggersTimelineTrackEl = document.getElementById("triggers-timeline-track");
-const triggersCountTabs = document.querySelectorAll(".triggers-count-tab");
-const timelineScrubberTrackEl = document.getElementById("timeline-scrubber-track");
-const timelineScrubberThumbEl = document.getElementById("timeline-scrubber-thumb");
+const DAY = 86400;
+const TL_WINDOW_DAYS = 60;
 
 let triggersData = [];
-let triggersCount = 20;
+let triggersLoaded = null; // Promise - delas av rutan och helsidesvyn
+let tlSort = "date";
+let tlQuery = "";
 
-// Eget draghandtag istället för webbläsarens vanliga (bottenplacerade)
-// scrollbar - samma idé (dra för att scrolla sida till sida, handtagets
-// bredd/position speglar hur stor del av tidslinjen som syns), bara
-// flyttat till mitten av rutan och egen-stilat. thumb-bredden/positionen
-// räknas om varje gång man scrollar (native scroll, t.ex. via styrplatta)
-// och varje gång man drar handtaget själv.
-function updateTimelineScrubber() {
-    const trackWidth = timelineScrubberTrackEl.clientWidth;
-    const contentWidth = triggersTimelineScrollEl.scrollWidth;
-    const visibleWidth = triggersTimelineScrollEl.clientWidth;
+function fetchTriggers() {
+    if (!triggersLoaded) {
+        triggersLoaded = fetch("/api/triggers")
+            .then((res) => res.json())
+            .then((data) => {
+                triggersData = (data.triggers || []).slice().sort((a, b) => a.date - b.date);
+                triggersDisclaimerEl.textContent = data.disclaimer || "";
+            })
+            .catch(() => {
+                triggersData = [];
+                triggersLoaded = null; // försök igen nästa gång
+            });
+    }
+    return triggersLoaded;
+}
 
-    if (contentWidth <= visibleWidth || trackWidth === 0) {
-        timelineScrubberThumbEl.style.width = "100%";
-        timelineScrubberThumbEl.style.left = "0px";
+function triggerId(event) {
+    return `tl-${event.ticker.replace(/[^A-Za-z0-9]/g, "")}-${Math.round(event.date)}`;
+}
+
+function startOfToday() {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    return d.getTime() / 1000;
+}
+
+function daysUntil(ts) {
+    const d = new Date(ts * 1000);
+    d.setHours(0, 0, 0, 0);
+    return Math.round((d.getTime() / 1000 - startOfToday()) / DAY);
+}
+
+function relativeDay(ts) {
+    const n = daysUntil(ts);
+    if (n <= 0) return "Idag";
+    if (n === 1) return "Imorgon";
+    return `Om ${n} dagar`;
+}
+
+// ISO-veckonummer, som i svenska kalendrar.
+function isoWeek(ts) {
+    const d = new Date(ts * 1000);
+    d.setHours(0, 0, 0, 0);
+    d.setDate(d.getDate() + 3 - ((d.getDay() + 6) % 7));
+    const week1 = new Date(d.getFullYear(), 0, 4);
+    return 1 + Math.round(((d - week1) / 86400000 - 3 + ((week1.getDay() + 6) % 7)) / 7);
+}
+
+function weekRangeLabel(ts) {
+    const d = new Date(ts * 1000);
+    const monday = new Date(d);
+    monday.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+    const sunday = new Date(monday);
+    sunday.setDate(monday.getDate() + 6);
+    const fmt = (x) => x.toLocaleDateString("sv-SE", { day: "numeric", month: "short" });
+    return `${fmt(monday)} – ${fmt(sunday)}`;
+}
+
+function filteredTriggers() {
+    const q = tlQuery.trim().toLowerCase();
+    let events = triggersData.filter((e) =>
+        !q || e.company.toLowerCase().includes(q) || e.ticker.toLowerCase().includes(q));
+    if (tlSort === "impact") {
+        events = events.slice().sort((a, b) =>
+            Math.max(b.impact_up, b.impact_down) - Math.max(a.impact_up, a.impact_down) || a.date - b.date);
+    }
+    return events;
+}
+
+function maxImpact() {
+    return Math.max(10, ...triggersData.map((e) => Math.max(e.impact_up, e.impact_down)));
+}
+
+// Liggande stapel: rött åt vänster (möjlig nedgång), grönt åt höger
+// (möjlig uppgång), skalad mot den största rörelsen i hela listan så
+// händelser går att jämföra med en blick.
+function impactRange(event) {
+    const max = maxImpact();
+    const wrap = el("div", "tl-impact");
+    const bar = el("div", "tl-range");
+    const down = el("span", "tl-range-down");
+    down.style.width = `${(event.impact_down / max) * 50}%`;
+    const up = el("span", "tl-range-up");
+    up.style.width = `${(event.impact_up / max) * 50}%`;
+    bar.append(down, el("span", "tl-range-mid"), up);
+    const labels = el("div", "tl-range-labels");
+    labels.append(el("span", "impact-down", `−${event.impact_down} %`), el("span", "impact-up", `+${event.impact_up} %`));
+    wrap.append(bar, labels);
+    wrap.title = `Möjlig rörelse: −${event.impact_down} % till +${event.impact_up} %`;
+    return wrap;
+}
+
+function renderTriggerItem(event) {
+    const item = el("details", "tl-item");
+    item.id = triggerId(event);
+    const d = new Date(event.date * 1000);
+
+    const summary = el("summary");
+    const date = el("div", "tl-date");
+    date.append(
+        el("span", "tl-date-wd", d.toLocaleDateString("sv-SE", { weekday: "short" })),
+        el("span", "tl-date-day", String(d.getDate())),
+        el("span", "tl-date-mon", d.toLocaleDateString("sv-SE", { month: "short" })),
+    );
+
+    const main = el("div", "tl-main");
+    const title = el("div", "tl-title");
+    title.append(el("span", "tl-company", event.company), el("span", "ticker-chip", event.ticker));
+    const when = el("span", "tl-when", relativeDay(event.date));
+    if (daysUntil(event.date) <= 7) when.classList.add("soon");
+    main.append(title, el("p", "tl-desc", event.description), when);
+
+    summary.append(date, main, impactRange(event), el("span", "chevron"));
+    item.appendChild(summary);
+
+    const body = el("div", "tl-body");
+    const outcomes = el("div", "tl-outcomes");
+    [["up", "Positivt utfall", `+${event.impact_up} %`, event.outcome_up],
+     ["down", "Negativt utfall", `−${event.impact_down} %`, event.outcome_down]].forEach(([cls, head, pct, text]) => {
+        const box = el("div", `tl-outcome ${cls}`);
+        const h = el("div", "tl-outcome-head");
+        h.append(el("span", null, head), el("span", "tl-outcome-pct", pct));
+        box.append(h, el("p", null, text));
+        outcomes.appendChild(box);
+    });
+
+    const actions = el("div", "tl-actions");
+    const analyze = el("button", "btn-primary", `Analysera ${event.ticker}`);
+    analyze.type = "button";
+    analyze.addEventListener("click", () => {
+        showView("main-view");
+        input.value = event.ticker;
+        runAnalysis(event.ticker);
+    });
+    const ics = el("button", null, "Lägg till i kalendern");
+    ics.type = "button";
+    ics.addEventListener("click", () => downloadIcs(event));
+    actions.append(analyze, ics);
+
+    body.append(outcomes, actions);
+    item.appendChild(body);
+    return item;
+}
+
+function renderTriggerList() {
+    const list = $("tl-list");
+    list.innerHTML = "";
+    const events = filteredTriggers();
+
+    if (events.length === 0) {
+        list.appendChild(el("p", "tl-empty", triggersData.length
+            ? `Inga händelser matchar "${tlQuery.trim()}".`
+            : "Inga kommande händelser just nu."));
         return;
     }
 
-    const thumbWidth = Math.max(30, (visibleWidth / contentWidth) * trackWidth);
-    const maxScrollLeft = contentWidth - visibleWidth;
-    const maxThumbLeft = trackWidth - thumbWidth;
-    const thumbLeft = maxScrollLeft > 0 ? (triggersTimelineScrollEl.scrollLeft / maxScrollLeft) * maxThumbLeft : 0;
+    if (tlSort === "impact") {
+        events.forEach((e) => list.appendChild(renderTriggerItem(e)));
+        return;
+    }
 
-    timelineScrubberThumbEl.style.width = `${thumbWidth}px`;
-    timelineScrubberThumbEl.style.left = `${thumbLeft}px`;
+    let currentWeek = null;
+    let group = null;
+    events.forEach((e) => {
+        const week = weekRangeLabel(e.date); // unik per vecka, även över årsskiftet
+        if (week !== currentWeek) {
+            currentWeek = week;
+            group = el("section", "tl-week");
+            const head = el("div", "tl-week-head");
+            head.append(el("span", "tl-week-num", `Vecka ${isoWeek(e.date)}`), el("span", "tl-week-range", weekRangeLabel(e.date)));
+            group.appendChild(head);
+            list.appendChild(group);
+        }
+        group.appendChild(renderTriggerItem(e));
+    });
 }
 
-function scrollTimelineTo(ratio) {
-    const contentWidth = triggersTimelineScrollEl.scrollWidth;
-    const visibleWidth = triggersTimelineScrollEl.clientWidth;
-    const maxScrollLeft = Math.max(0, contentWidth - visibleWidth);
-    triggersTimelineScrollEl.scrollLeft = Math.min(Math.max(ratio, 0), 1) * maxScrollLeft;
+// Översiktsremsa: hela 60-dagarsfönstret får plats i bredd (ingen
+// sidscroll). Varje händelse är en prick - större ju större möjlig
+// rörelse - och ett klick hoppar till och fäller ut händelsen i listan.
+function renderTriggerOverview() {
+    const wrap = $("tl-overview");
+    wrap.innerHTML = "";
+    const start = startOfToday();
+    const span = TL_WINDOW_DAYS * DAY;
+    const pos = (ts) => Math.min(100, Math.max(0, ((ts - start) / span) * 100));
+
+    wrap.appendChild(el("div", "tl-ov-line"));
+
+    // Veckomarkeringar (måndagar)
+    const cursor = new Date(start * 1000);
+    cursor.setDate(cursor.getDate() + ((8 - cursor.getDay()) % 7 || 7));
+    for (; cursor.getTime() / 1000 < start + span; cursor.setDate(cursor.getDate() + 7)) {
+        const ts = cursor.getTime() / 1000;
+        const tick = el("div", "tl-ov-tick");
+        tick.style.left = `${pos(ts)}%`;
+        tick.appendChild(el("span", null, `v${isoWeek(ts)}`));
+        wrap.appendChild(tick);
+    }
+
+    const today = el("div", "tl-ov-today");
+    today.appendChild(el("span", null, "Idag"));
+    wrap.appendChild(today);
+
+    const max = maxImpact();
+    const lanes = [];
+    // Minsta avstånd mellan prickar på samma rad, i procent av bredden -
+    // räknat i pixlar så att prickarna inte överlappar på smala skärmar.
+    const minGap = (20 / Math.max(200, wrap.clientWidth)) * 100;
+    const matching = new Set(filteredTriggers());
+    triggersData.forEach((event) => {
+        const x = pos(event.date);
+        let lane = 0;
+        while (lanes[lane] !== undefined && x - lanes[lane] < minGap) lane++;
+        lanes[lane] = x;
+
+        const size = 8 + (Math.max(event.impact_up, event.impact_down) / max) * 10;
+        const dot = el("button", "tl-ov-dot");
+        dot.type = "button";
+        dot.style.left = `${x}%`;
+        dot.style.bottom = `${30 + lane * 15}px`;
+        dot.style.width = dot.style.height = `${size}px`;
+        if (!matching.has(event)) dot.classList.add("dim");
+        dot.title = `${event.company} · ${new Date(event.date * 1000).toLocaleDateString("sv-SE", { day: "numeric", month: "short" })} · −${event.impact_down} % / +${event.impact_up} %`;
+        dot.setAttribute("aria-label", dot.title);
+        dot.addEventListener("click", () => focusTrigger(event));
+        wrap.appendChild(dot);
+    });
+    wrap.style.height = `${Math.max(64, 52 + lanes.length * 15)}px`;
 }
 
-triggersTimelineScrollEl.addEventListener("scroll", updateTimelineScrubber);
-window.addEventListener("resize", updateTimelineScrubber);
+function focusTrigger(event) {
+    if (!filteredTriggers().includes(event)) {
+        tlQuery = "";
+        $("tl-search").value = "";
+        renderTriggerList();
+        renderTriggerOverview();
+    }
+    const item = document.getElementById(triggerId(event));
+    if (!item) return;
+    item.open = true;
+    item.scrollIntoView({ behavior: "smooth", block: "center" });
+    item.classList.remove("flash");
+    void item.offsetWidth;
+    item.classList.add("flash");
+}
 
-let scrubberDrag = null;
-
-timelineScrubberThumbEl.addEventListener("pointerdown", (e) => {
-    e.preventDefault();
-    scrubberDrag = { startX: e.clientX, startScrollLeft: triggersTimelineScrollEl.scrollLeft };
-    timelineScrubberThumbEl.setPointerCapture(e.pointerId);
-});
-
-timelineScrubberThumbEl.addEventListener("pointermove", (e) => {
-    if (!scrubberDrag) return;
-    const trackWidth = timelineScrubberTrackEl.clientWidth;
-    const thumbWidth = timelineScrubberThumbEl.offsetWidth;
-    const contentWidth = triggersTimelineScrollEl.scrollWidth;
-    const visibleWidth = triggersTimelineScrollEl.clientWidth;
-    const maxThumbLeft = trackWidth - thumbWidth;
-    const maxScrollLeft = contentWidth - visibleWidth;
-    if (maxThumbLeft <= 0 || maxScrollLeft <= 0) return;
-
-    const deltaX = e.clientX - scrubberDrag.startX;
-    triggersTimelineScrollEl.scrollLeft = scrubberDrag.startScrollLeft + (deltaX / maxThumbLeft) * maxScrollLeft;
-});
-
-function endScrubberDrag(e) {
-    if (!scrubberDrag) return;
-    scrubberDrag = null;
-    try {
-        timelineScrubberThumbEl.releasePointerCapture(e.pointerId);
-    } catch (err) {
-        // redan släppt - inget att göra.
+function renderTriggerStats() {
+    const now = startOfToday();
+    $("tl-stat-count").textContent = triggersData.length;
+    $("tl-stat-week").textContent = triggersData.filter((e) => e.date < now + 8 * DAY).length;
+    const next = triggersData[0];
+    if (next) {
+        const n = Math.max(0, daysUntil(next.date));
+        $("tl-stat-next").textContent = n === 0 ? "Idag" : `${n} d`;
+        $("tl-stat-next-label").textContent = `till nästa · ${next.company}`;
     }
 }
 
-timelineScrubberThumbEl.addEventListener("pointerup", endScrubberDrag);
-timelineScrubberThumbEl.addEventListener("pointercancel", endScrubberDrag);
-
-// Klick direkt på spåret (utanför handtaget) hoppar dit istället för att
-// bara flytta ett litet steg, som en vanlig scrollbar.
-timelineScrubberTrackEl.addEventListener("pointerdown", (e) => {
-    if (e.target === timelineScrubberThumbEl) return;
-    const rect = timelineScrubberTrackEl.getBoundingClientRect();
-    const clickRatio = (e.clientX - rect.left) / rect.width;
-    const contentWidth = triggersTimelineScrollEl.scrollWidth;
-    const visibleWidth = triggersTimelineScrollEl.clientWidth;
-    const centeredRatio = (clickRatio * contentWidth - visibleWidth / 2) / Math.max(1, contentWidth - visibleWidth);
-    scrollTimelineTo(centeredRatio);
-});
-
-async function loadTriggers() {
-    triggersTimelineTrackEl.innerHTML = "";
-    try {
-        const res = await fetch("/api/triggers");
-        const data = await res.json();
-        triggersData = data.triggers || [];
-        triggersDisclaimerEl.textContent = data.disclaimer || "";
-    } catch (err) {
-        triggersData = [];
-    }
-    renderTriggersTimeline();
+function renderTriggersView() {
+    renderTriggerStats();
+    renderTriggerOverview();
+    renderTriggerList();
 }
 
-// Liten tabell i själva rutan på hemskärmen - alla bolag som finns med
-// på tidslinjen, rankade, med sin möjliga kursförändring. Ingen egen
-// klickfunktion per rad (hela rutan öppnar redan hela tidslinjen).
-// Hämtas första gången rutan öppnas (se triggersPanel längre ned).
+// Kalenderfil (.ics) som heldagshändelse - fungerar i Google, Apple och
+// Outlook. Skapas helt i webbläsaren.
+function downloadIcs(event) {
+    const d = new Date(event.date * 1000);
+    const ymd = (x) => `${x.getFullYear()}${String(x.getMonth() + 1).padStart(2, "0")}${String(x.getDate()).padStart(2, "0")}`;
+    const next = new Date(d);
+    next.setDate(d.getDate() + 1);
+    const esc = (t) => String(t).replace(/[\\,;]/g, (m) => `\\${m}`).replace(/\n/g, "\\n");
+    const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+/, "");
+    const lines = [
+        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Aktiebetyg//SV", "CALSCALE:GREGORIAN",
+        "BEGIN:VEVENT",
+        `UID:${triggerId(event)}@aktiebetyg`,
+        `DTSTAMP:${stamp}`,
+        `DTSTART;VALUE=DATE:${ymd(d)}`,
+        `DTEND;VALUE=DATE:${ymd(next)}`,
+        `SUMMARY:${esc(`${event.company} (${event.ticker}) – kurshändelse`)}`,
+        `DESCRIPTION:${esc(`${event.description}\n\nPositivt utfall (+${event.impact_up} %): ${event.outcome_up}\nNegativt utfall (−${event.impact_down} %): ${event.outcome_down}\n\nDatumet är en uppskattning.`)}`,
+        `URL:${location.origin}/?aktie=${encodeURIComponent(event.ticker)}`,
+        "END:VEVENT", "END:VCALENDAR",
+    ];
+    const blob = new Blob([lines.join("\r\n")], { type: "text/calendar;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${event.ticker}-${ymd(d)}.ics`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+async function openTriggersTimeline(focusEvent) {
+    showView("triggers-timeline");
+    if (!triggersData.length) $("tl-list").replaceChildren(el("p", "tl-empty", "Laddar…"));
+    await fetchTriggers();
+    renderTriggersView();
+    if (focusEvent) focusTrigger(focusEvent);
+}
+
+$("triggers-launcher").addEventListener("click", () => openTriggersTimeline());
+$("triggers-back").addEventListener("click", () => showView("main-view"));
+
+$("tl-search").addEventListener("input", (e) => {
+    tlQuery = e.target.value;
+    renderTriggerList();
+    renderTriggerOverview();
+});
+
+document.querySelectorAll(".tl-toolbar [data-sort]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+        document.querySelectorAll(".tl-toolbar [data-sort]").forEach((b) => b.classList.toggle("active", b === btn));
+        tlSort = btn.dataset.sort;
+        renderTriggerList();
+    });
+});
+
+// Liten tabell i rutan på startsidan - de närmaste händelserna. Ett klick
+// på en rad öppnar helsidesvyn med just den händelsen utfälld.
 async function loadTriggersMiniPreview() {
-    try {
-        const res = await fetch("/api/triggers");
-        const data = await res.json();
-        triggersData = data.triggers || [];
-    } catch (err) {
-        triggersData = [];
-    }
+    await fetchTriggers();
     renderTriggersMiniPreview();
     updateTriggersSummary();
 }
 
 function renderTriggersMiniPreview() {
-    const body = document.getElementById("triggers-mini-table-body");
-    if (!body) return;
+    const body = $("triggers-mini-table-body");
     body.innerHTML = "";
+    if (!triggersData.length) {
+        const tr = el("tr");
+        tr.appendChild(el("td", "muted small", "Inga kommande händelser just nu."));
+        body.appendChild(tr);
+        return;
+    }
+    triggersData.slice(0, 6).forEach((event) => {
+        const tr = el("tr", "triggers-mini-row");
+        tr.tabIndex = 0;
 
-    const events = triggersData.slice().sort((a, b) => a.date - b.date);
-    events.forEach((event) => {
-        const tr = document.createElement("tr");
-
-        const companyTd = document.createElement("td");
-        companyTd.className = "triggers-mini-table-company";
-        companyTd.textContent = `${event.company} `;
-        const tickerEl = document.createElement("span");
-        tickerEl.className = "triggers-mini-table-ticker";
-        tickerEl.textContent = event.ticker;
-        companyTd.appendChild(tickerEl);
+        const companyTd = el("td", "triggers-mini-table-company", `${event.company} `);
+        companyTd.appendChild(el("span", "triggers-mini-table-ticker", event.ticker));
         tr.appendChild(companyTd);
 
-        const dateTd = document.createElement("td");
-        dateTd.className = "triggers-mini-table-date";
-        dateTd.textContent = new Date(event.date * 1000).toLocaleDateString("sv-SE", { day: "numeric", month: "short" });
-        tr.appendChild(dateTd);
+        tr.appendChild(el("td", "triggers-mini-table-date",
+            new Date(event.date * 1000).toLocaleDateString("sv-SE", { day: "numeric", month: "short" })));
 
-        const impactTd = document.createElement("td");
-        impactTd.className = "triggers-mini-table-impact";
-        const downEl = document.createElement("span");
-        downEl.className = "timeline-event-impact-down";
-        downEl.textContent = `↓ −${event.impact_down}%`;
-        const upEl = document.createElement("span");
-        upEl.className = "timeline-event-impact-up";
-        upEl.textContent = `↑ +${event.impact_up}%`;
-        impactTd.appendChild(downEl);
-        impactTd.appendChild(upEl);
+        const impactTd = el("td", "triggers-mini-table-impact");
+        impactTd.append(el("span", "impact-down", `−${event.impact_down} %`), el("span", "impact-up", `+${event.impact_up} %`));
         tr.appendChild(impactTd);
 
+        const open = () => openTriggersTimeline(event);
+        tr.addEventListener("click", open);
+        tr.addEventListener("keydown", (e) => {
+            if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                open();
+            }
+        });
         body.appendChild(tr);
     });
 }
-
-// Baslinjen ligger mitt i rutan - hälften av händelserna (växlande i
-// datumordning) får sin vertikala linje uppåt, hälften nedåt, så man kan
-// bläddra rakt fram genom ALLA händelser istället för att de travas i en
-// enda, allt högre stapel uppåt (som tidigare kunde bli så hög att man
-// inte kom åt de översta genom att bara scrolla). Varje sida packas för
-// sig med samma "lägsta fria våning"-algoritm som innan, så etiketter
-// aldrig överlappar varandra inom samma sida.
-function renderTriggersTimeline() {
-    const track = triggersTimelineTrackEl;
-    track.innerHTML = "";
-
-    const events = triggersData.slice(0, triggersCount).slice().sort((a, b) => a.date - b.date);
-    if (events.length === 0) {
-        track.style.width = "100%";
-        track.style.height = "80px";
-        const empty = document.createElement("p");
-        empty.className = "muted";
-        empty.textContent = "Inga triggers hittades inom de närmaste två månaderna.";
-        track.appendChild(empty);
-        updateTimelineScrubber();
-        return;
-    }
-
-    const PX_PER_DAY = 110;
-    const LANE_HEIGHT = 125;
-    const MIN_GAP_PX = 165;
-    const SIDE_PADDING = 90;
-    const BASELINE_MARGIN = 16;
-
-    const minDate = events[0].date;
-    const maxDate = events[events.length - 1].date;
-    const daySpan = Math.max(1, (maxDate - minDate) / 86400);
-    const trackWidth = Math.max(SIDE_PADDING * 2 + daySpan * PX_PER_DAY, triggersTimelineScrollEl.clientWidth);
-
-    function xFor(date) {
-        return SIDE_PADDING + ((date - minDate) / 86400) * PX_PER_DAY;
-    }
-
-    function packLanes(subset) {
-        const laneLastX = [];
-        return subset.map(({ event, x }) => {
-            let lane = 0;
-            while (laneLastX[lane] !== undefined && x - laneLastX[lane] < MIN_GAP_PX) {
-                lane++;
-            }
-            laneLastX[lane] = x;
-            return { event, x, lane };
-        });
-    }
-
-    const withX = events.map((event, i) => ({ event, x: xFor(event.date), side: i % 2 === 0 ? "up" : "down" }));
-    const upPlaced = packLanes(withX.filter((e) => e.side === "up"));
-    const downPlaced = packLanes(withX.filter((e) => e.side === "down"));
-
-    const maxUpLane = upPlaced.length ? Math.max(...upPlaced.map((p) => p.lane)) : -1;
-    const maxDownLane = downPlaced.length ? Math.max(...downPlaced.map((p) => p.lane)) : -1;
-
-    // EDGE_CLEARANCE måste rymma en hel ruta (~110px hög) plus liten
-    // marginal - annars stack den yttersta våningens ruta (den som ligger
-    // längst bort från baslinjen, t.ex. Intel/Amazon om de hamnar där) ut
-    // ovanför/under själva spårets kant. Den delen av rutan fick då ingen
-    // plats i dokumentets scrollhöjd alls, så den gick inte att nå genom
-    // att skrolla - bara halva rutan syntes, resten var permanent
-    // avklippt. (BASELINE_MARGIN används fortfarande nedan i
-    // linje/etikett-formlerna, men tar där ut sig självt - det är bara
-    // här, i hur mycket totalt utrymme som reserveras, som det faktiskt
-    // spelade roll.)
-    const EDGE_CLEARANCE = 130;
-    const upSpace = (maxUpLane + 1) * LANE_HEIGHT + EDGE_CLEARANCE;
-    const downSpace = (maxDownLane + 1) * LANE_HEIGHT + EDGE_CLEARANCE;
-    const trackHeight = upSpace + downSpace;
-    const baselineY = upSpace; // avstånd från trackens topp ner till baslinjen
-
-    track.style.width = `${trackWidth}px`;
-    track.style.height = `${trackHeight}px`;
-
-    // Placerar det egna scroll-handtaget exakt i höjd med baslinjen
-    // (inte bara mitt i hela rutan, som kan hamna en bit ovanför/under
-    // baslinjen om upp- och nersidan behöver olika många våningar) - 10px
-    // är .triggers-timeline-scroll's egen padding-top.
-    const scrubberEl = document.querySelector(".timeline-scrubber");
-    scrubberEl.style.top = `${10 + baselineY}px`;
-    scrubberEl.style.transform = "translateY(-50%)";
-
-    const toBottomPx = (yFromTop) => trackHeight - yFromTop;
-
-    const baseline = document.createElement("div");
-    baseline.className = "timeline-baseline";
-    baseline.style.top = `${baselineY}px`;
-    track.appendChild(baseline);
-
-    // Månadsmarkeringar mitt på baslinjen, som referens för var på
-    // tidslinjen man befinner sig.
-    const firstMonth = new Date(minDate * 1000);
-    firstMonth.setUTCDate(1);
-    firstMonth.setUTCHours(0, 0, 0, 0);
-    for (let cursor = new Date(firstMonth); cursor.getTime() / 1000 <= maxDate + 86400 * 31; cursor.setUTCMonth(cursor.getUTCMonth() + 1)) {
-        const monthTs = cursor.getTime() / 1000;
-        if (monthTs < minDate - 86400 * 31) continue;
-        const x = xFor(monthTs);
-
-        const tick = document.createElement("div");
-        tick.className = "timeline-month-tick";
-        tick.style.left = `${x}px`;
-        tick.style.top = `${baselineY - 7}px`;
-        track.appendChild(tick);
-
-        const label = document.createElement("div");
-        label.className = "timeline-month-label";
-        label.style.left = `${x}px`;
-        label.style.top = `${baselineY + 12}px`;
-        label.textContent = cursor.toLocaleDateString("sv-SE", { month: "short", year: "numeric" });
-        track.appendChild(label);
-    }
-
-    function renderSide(placed, side) {
-        placed.forEach(({ event, x, lane }) => {
-            const lineLength = BASELINE_MARGIN + (lane + 1) * LANE_HEIGHT;
-
-            const line = document.createElement("div");
-            line.className = "timeline-event-line";
-            line.style.left = `${x}px`;
-            line.style.height = `${lineLength - BASELINE_MARGIN}px`;
-            if (side === "up") {
-                line.style.bottom = `${toBottomPx(baselineY)}px`;
-            } else {
-                line.style.top = `${baselineY}px`;
-            }
-            track.appendChild(line);
-
-            const dot = document.createElement("div");
-            dot.className = "timeline-event-dot";
-            dot.style.left = `${x}px`;
-            dot.style.top = `${baselineY}px`;
-            track.appendChild(dot);
-
-            const label = document.createElement("div");
-            label.className = `timeline-event-label timeline-event-label-${side}`;
-            label.style.left = `${x}px`;
-            if (side === "up") {
-                label.style.bottom = `${toBottomPx(baselineY - lineLength + BASELINE_MARGIN)}px`;
-            } else {
-                label.style.top = `${baselineY + lineLength - BASELINE_MARGIN}px`;
-            }
-
-            const rankEl = document.createElement("span");
-            rankEl.className = "timeline-event-rank";
-            rankEl.textContent = `#${event.rank}`;
-            label.appendChild(rankEl);
-
-            const companyEl = document.createElement("span");
-            companyEl.className = "timeline-event-company";
-            companyEl.textContent = `${event.company} `;
-            const tickerEl = document.createElement("span");
-            tickerEl.className = "timeline-event-ticker";
-            tickerEl.textContent = event.ticker;
-            companyEl.appendChild(tickerEl);
-            label.appendChild(companyEl);
-
-            const dateEl = document.createElement("span");
-            dateEl.className = "timeline-event-date";
-            dateEl.textContent = formatAccountDate(event.date);
-            label.appendChild(dateEl);
-
-            // Ungefärlig, historiskt grundad bedömning av hur mycket
-            // aktien skulle kunna röra sig procentuellt beroende på om
-            // utfallet blir positivt eller negativt - se disclaimern.
-            // Själva förklaringen av triggern och de möjliga utfallen
-            // syns bara i detaljvyn (se openTriggerDetail) - rutan här
-            // ska hållas liten så alla får plats utan att man behöver
-            // scrolla vertikalt.
-            const impactEl = document.createElement("span");
-            impactEl.className = "timeline-event-impact";
-            const downEl = document.createElement("span");
-            downEl.className = "timeline-event-impact-down";
-            downEl.textContent = `↓ −${event.impact_down}%`;
-            const upEl = document.createElement("span");
-            upEl.className = "timeline-event-impact-up";
-            upEl.textContent = `↑ +${event.impact_up}%`;
-            impactEl.appendChild(downEl);
-            impactEl.appendChild(upEl);
-            label.appendChild(impactEl);
-
-            label.addEventListener("click", () => openTriggerDetail(event));
-
-            track.appendChild(label);
-        });
-    }
-
-    renderSide(upPlaced, "up");
-    renderSide(downPlaced, "down");
-
-    triggersTimelineScrollEl.scrollLeft = 0;
-    updateTimelineScrubber();
-}
-
-// Detaljvy för en enskild trigger - öppnas när man klickar på dess ruta
-// på tidslinjen. Visar den fullständiga förklaringen samt vad ett
-// positivt/negativt utfall skulle innebära och den ungefärliga
-// kurspåverkan för var av dem, istället för att trycka in allt i den
-// lilla rutan på själva tidslinjen.
-const triggerDetailOverlayEl = document.getElementById("trigger-detail-overlay");
-const triggerDetailCloseBtn = document.getElementById("trigger-detail-close");
-
-function openTriggerDetail(event) {
-    document.getElementById("trigger-detail-rank").textContent = `#${event.rank}`;
-    document.getElementById("trigger-detail-company").textContent = `${event.company} (${event.ticker})`;
-    document.getElementById("trigger-detail-date").textContent = formatAccountDate(event.date);
-    document.getElementById("trigger-detail-description").textContent = event.description;
-    document.getElementById("trigger-detail-impact-up").textContent = `+${event.impact_up}%`;
-    document.getElementById("trigger-detail-outcome-up").textContent = event.outcome_up;
-    document.getElementById("trigger-detail-impact-down").textContent = `−${event.impact_down}%`;
-    document.getElementById("trigger-detail-outcome-down").textContent = event.outcome_down;
-    triggerDetailOverlayEl.classList.remove("hidden");
-}
-
-function closeTriggerDetail() {
-    triggerDetailOverlayEl.classList.add("hidden");
-}
-
-triggerDetailCloseBtn.addEventListener("click", closeTriggerDetail);
-triggerDetailOverlayEl.addEventListener("click", (e) => {
-    if (e.target === triggerDetailOverlayEl) closeTriggerDetail();
-});
-document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !triggerDetailOverlayEl.classList.contains("hidden")) closeTriggerDetail();
-});
-
-function openTriggersTimeline() {
-    showView("triggers-timeline");
-    loadTriggers();
-}
-
-function closeTriggersTimeline() {
-    showView("main-view");
-}
-
-triggersLauncherBtn.addEventListener("click", openTriggersTimeline);
-triggersBackBtn.addEventListener("click", closeTriggersTimeline);
-
-triggersCountTabs.forEach((tab) => {
-    tab.addEventListener("click", () => {
-        triggersCountTabs.forEach((t) => t.classList.remove("active"));
-        tab.classList.add("active");
-        triggersCount = parseInt(tab.dataset.count, 10);
-        renderTriggersTimeline();
-    });
-});
-
 
 // ---------------------------------------------------------------------------
 // Kommande kurshändelser - hämtas först när rutan öppnas, så startsidan
@@ -2176,7 +2138,7 @@ triggersPanel.addEventListener("toggle", () => {
 
 function updateTriggersSummary() {
     $("triggers-summary").textContent = triggersData.length > 0
-        ? `${triggersData.length} bolag · nästa 60 dagarna`
+        ? `${triggersData.length} händelser · nästa 60 dagarna`
         : "Inga just nu";
 }
 
