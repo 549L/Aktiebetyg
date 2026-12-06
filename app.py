@@ -16,27 +16,6 @@ import feedback_store
 app = Flask(__name__)
 
 
-def _migrate_buffett_scale():
-    """TILLFÄLLIG engångsuppdatering (tas bort efter driftsättning): Buffett-
-    skalan får jämn tillväxt + beta och en egen teknikvariant, så att
-    hypertillväxt/volatila bolag (t.ex. Nvidia) inte längre får toppbetyg.
-    Idempotent - körs bara om skalan saknar steady_growth."""
-    record = scales_store.get_scale("b34a70178e6e45e0b64a080deeb7e8ef")
-    if not record or record.get("created_by") != "549L":
-        return
-    keys = [m["key"] for m in record["profiles"].get("default", {}).get("metrics", [])]
-    if "steady_growth" in keys:
-        return
-    record["profiles"]["default"] = {"metrics": [{'key': 'roe', 'weight_pct': 20, 'ideal': 0.2, 'tolerance': 0.12}, {'key': 'profit_margin', 'weight_pct': 15, 'ideal': 0.2, 'tolerance': 0.15}, {'key': 'steady_growth', 'weight_pct': 15, 'ideal': 0.08, 'tolerance': 0.2}, {'key': 'debt_to_equity', 'weight_pct': 15, 'ideal': 30, 'tolerance': 60}, {'key': 'beta', 'weight_pct': 10, 'ideal': 1.0, 'tolerance': 0.8}, {'key': 'fcf_margin', 'weight_pct': 10, 'ideal': 0.15, 'tolerance': 0.12}, {'key': 'pe_ratio', 'weight_pct': 10, 'ideal': 15, 'tolerance': 20}, {'key': 'current_ratio', 'weight_pct': 5, 'ideal': 1.8, 'tolerance': 0.9}]}
-    record["profiles"]["sector:Technology"] = {"metrics": [{'key': 'steady_growth', 'weight_pct': 25, 'ideal': 0.08, 'tolerance': 0.2}, {'key': 'beta', 'weight_pct': 20, 'ideal': 1.0, 'tolerance': 0.8}, {'key': 'pe_ratio', 'weight_pct': 15, 'ideal': 15, 'tolerance': 20}, {'key': 'roe', 'weight_pct': 10, 'ideal': 0.2, 'tolerance': 0.12}, {'key': 'profit_margin', 'weight_pct': 10, 'ideal': 0.2, 'tolerance': 0.15}, {'key': 'fcf_margin', 'weight_pct': 10, 'ideal': 0.15, 'tolerance': 0.12}, {'key': 'debt_to_equity', 'weight_pct': 5, 'ideal': 30, 'tolerance': 60}, {'key': 'current_ratio', 'weight_pct': 5, 'ideal': 1.8, 'tolerance': 0.9}]}
-    scales_store.update_scale(record["id"], record["name"], record["profiles"])
-
-
-try:
-    _migrate_buffett_scale()
-except Exception:
-    pass
-
 # Krävs för att signera inloggningskakan (Flask-sessionen). Sätt
 # FLASK_SECRET_KEY på Render så inloggningar inte ogiltigförklaras vid
 # varje omstart - lokalt räcker en hårdkodad utvecklingsnyckel.
